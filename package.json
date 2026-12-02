@@ -14,6 +14,7 @@
     "verify:sync": "node scripts/verify-sync.mjs",
     "build": "npm run build:xpi && npm run sync",
     "doctor": "node scripts/doctor.mjs",
+    "embed:server": "python3 scripts/local-embed-server.py",
     "install:clients": "node scripts/install.mjs",
     "test": "node --test tests/unit.test.mjs tests/bridge.test.mjs tests/dsh.test.mjs",
     "test:live": "node --test tests/live-e2e.test.mjs"
