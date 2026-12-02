@@ -23,6 +23,7 @@ export const Config = Schema.object({
   enableSearch: Schema.boolean().default(true).description("Register metadata, FTS5 fulltext, and annotation search tools."),
   enableRead: Schema.boolean().default(true).description("Register item detail, paged PDF reader, and annotation reader tools."),
   enableCitation: Schema.boolean().default(true).description("Register BibTeX/CSL citation export tools."),
+  enableSemantic: Schema.boolean().default(true).description("Register Int8 semantic search, similarity, status, and index management tools."),
   enableWrite: Schema.boolean().default(true).description("Register DOI import, item/tag/note/collection write tools."),
   enableTrash: Schema.boolean().default(false).description("Register recoverable trash tool (disabled by default)."),
 });
@@ -184,6 +185,57 @@ export const ZOTWEAVE_DSH_TOOLS = [
     },
   },
   {
+    group: "semantic",
+    readOnly: true,
+    name: "zotweave_semantic_search",
+    description: "Concept-based semantic search across Zotero using local Int8 quantized embeddings with optional hybrid RRF fusion over FTS5.",
+    parameters: {
+      query: { type: "string", required: true, description: "Natural language research query or concept." },
+      libraryID: { type: "number", description: "Optional libraryID." },
+      collectionKey: { type: "string", description: "Optional collection key scope." },
+      yearFrom: { type: "number", description: "Optional minimum publication year." },
+      yearTo: { type: "number", description: "Optional maximum publication year." },
+      hybrid: { type: "boolean", description: "Fuse semantic vectors with Zotero FTS5 fulltext via RRF." },
+      minScore: { type: "number", description: "Minimum cosine similarity threshold 0-1 (default 0.25)." },
+      limit: { type: "number", description: "Max results (default from content preset, max 50)." },
+    },
+  },
+  {
+    group: "semantic",
+    readOnly: true,
+    name: "zotweave_find_similar",
+    description: "Find papers in Zotero semantically closest to a given itemKey based on Int8 embeddings.",
+    parameters: {
+      itemKey: { type: "string", required: true, description: "Seed Zotero itemKey." },
+      libraryID: { type: "number", description: "Optional libraryID." },
+      minScore: { type: "number", description: "Minimum cosine similarity (default 0.3)." },
+      limit: { type: "number", description: "Max similar papers (default 10)." },
+    },
+  },
+  {
+    group: "semantic",
+    readOnly: true,
+    name: "zotweave_semantic_status",
+    description: "Inspect ZotWeave semantic search & local Int8 vector index status, progress, ETA, DB size, and Embedding API usage.",
+    parameters: {},
+  },
+  {
+    group: "semantic",
+    readOnly: false,
+    name: "zotweave_manage_index",
+    description: "Control the local ZotWeave semantic vector index (build, rebuild, retry_failed, pause, resume, abort, clear, index_item).",
+    parameters: {
+      action: {
+        type: "string",
+        enum: ["build", "rebuild", "retry_failed", "pause", "resume", "abort", "clear", "index_item"],
+        required: true,
+        description: "Index lifecycle action.",
+      },
+      itemKey: { type: "string", description: "Required when action='index_item'." },
+      libraryID: { type: "number", description: "Optional libraryID scope." },
+    },
+  },
+  {
     group: "write",
     readOnly: false,
     name: "zotweave_add_by_identifier",
@@ -294,6 +346,7 @@ function isGroupEnabled(group, config) {
   if (group === "search") return config.enableSearch !== false;
   if (group === "read") return config.enableRead !== false;
   if (group === "citation") return config.enableCitation !== false;
+  if (group === "semantic") return config.enableSemantic !== false;
   if (group === "write") return config.mode !== "readonly" && config.enableWrite !== false;
   if (group === "trash") return config.mode !== "readonly" && config.enableTrash === true;
   return false;
@@ -319,6 +372,7 @@ export function apply(ctx, rawConfig = {}) {
     enableSearch: rawConfig.enableSearch ?? true,
     enableRead: rawConfig.enableRead ?? true,
     enableCitation: rawConfig.enableCitation ?? true,
+    enableSemantic: rawConfig.enableSemantic ?? true,
     enableWrite: rawConfig.enableWrite ?? true,
     enableTrash: rawConfig.enableTrash ?? false,
   };

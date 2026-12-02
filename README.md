@@ -9,7 +9,7 @@
 
 ZotWeave is a **100% self-contained, open-source full-stack suite** consisting of:
 
-1. **One Unified Zotero 7–10 Plugin (`zotero-plugin/`)** — our own lightweight `.xpi` plugin hosting a strict **MCP Streamable HTTP (`2025-03-26`)** server inside Zotero (`127.0.0.1:23121` by default, configurable in Zotero Preferences) with **19 high-cohesion tools** for fast search, FTS5 full-text search, paged PDF reading, personal highlight extraction, Better BibTeX / CSL citation export, and safe library writes.
+1. **One Unified Zotero 7–10 Plugin (`zotero-plugin/`)** — our own lightweight `.xpi` plugin hosting a strict **MCP Streamable HTTP (`2025-03-26`)** server inside Zotero (`127.0.0.1:23121` by default, optional `0.0.0.0` remote access with Bearer token enforcement, 5 content/token budget presets, bilingual 5-tab preferences UI) with **23 high-cohesion tools**: fast metadata & native FTS5 full-text search, **Int8-quantized local non-cloud semantic search** (universal OpenAI-compatible / Ollama / LAN URL + hybrid RRF), paged PDF reading, highlight extraction, zero-dependency BibTeX/CSL citations (with optional Better BibTeX citekey enhancement), and safe library writes.
 2. **Native Multi-Agent Adapters (`plugins/` & `packages/`)** — each AI platform gets its own idiomatic native integration, sharing one single source of truth for workflows (`SKILL.md`), write-safety rules (`AGENTS.md`), and loopback-safe HTTP client (`packages/core`):
    - **Antigravity** — Native Plugin (`plugins/antigravity/`) with `plugin.json`, `mcp_config.json`, `skills/`, `rules/AGENTS.md`, and zero-dependency Stdio↔HTTP bridge (or direct Streamable HTTP).
    - **DeepSeek Harness (`dsh`)** — Native Cordis Plugin (`packages/dsh-zotweave/`) registering tools directly via `@deepseek-ai/dsh-tools` (`defineTool`) with no extra bridge subprocess, compatible with `desktop`, `web`, and `headless` profiles.
@@ -45,14 +45,15 @@ ZotWeave is a **100% self-contained, open-source full-stack suite** consisting o
 
 ---
 
-## Tool Catalog (19 Tools) / 工具清单
+## Tool Catalog (23 Tools) / 工具清单
 
 | Domain | Tools | Highlights |
 | :--- | :--- | :--- |
 | **Browse** | `zotweave_list_libraries`, `zotweave_list_collections`, `zotweave_get_collection_items`, `zotweave_list_tags` | Personal + group libraries, recursive collection trees, tag counts |
 | **Fast Search** | `zotweave_search`, `zotweave_search_fulltext`, `zotweave_search_annotations` | Weighted metadata ranking + Zotero native **FTS5** full-text search with snippets + highlight search |
-| **Deep Read** | `zotweave_get_item`, `zotweave_read_content`, `zotweave_get_annotations` | **Page-range (`pageStart`/`pageEnd`) & cursor-paged (`offset`/`maxChars`)** PDF/note reader; cached fulltext first with on-demand `PDFWorker` fallback |
-| **Citations** | `zotweave_export_citation`, `zotweave_list_citation_styles` | Auto-uses **Better BibTeX** for stable citekeys (graceful fallback to native Zotero BibTeX/BibLaTeX/CSL-JSON) + CSL bibliography/in-text formatting |
+| **Semantic & Index** | `zotweave_semantic_search`, `zotweave_find_similar`, `zotweave_semantic_status`, `zotweave_manage_index` | Universal Embedding URL (local Ollama / LAN / OpenAI), **Int8 quantized** local non-cloud SQLite index (~30–50× smaller), **Hybrid RRF** fusion, pause/resume/retry/auto-update |
+| **Deep Read** | `zotweave_get_item`, `zotweave_read_content`, `zotweave_get_annotations` | **Page-range (`pageStart`/`pageEnd`) & cursor-paged (`offset`/`maxChars`)** PDF/note reader + 5 configurable content/token budget presets |
+| **Citations** | `zotweave_export_citation`, `zotweave_list_citation_styles` | Zero-dependency native Zotero BibTeX/BibLaTeX/CSL-JSON/CSL formatting, automatically enhanced when **Better BibTeX** is installed |
 | **Safe Writes** | `zotweave_add_by_identifier`, `zotweave_create_item`, `zotweave_update_item`, `zotweave_manage_tags`, `zotweave_upsert_note`, `zotweave_manage_collection`, `zotweave_trash_items` | Official Zotero translators for DOI/arXiv/PMID/ISBN with duplicate check, Markdown→Zotero HTML notes, before/after diffs, recoverable Trash (off by default) |
 
 ---
