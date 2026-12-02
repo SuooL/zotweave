@@ -1,10 +1,11 @@
-import type {
-  HttpRequestData,
-  HttpResponseData,
-  JsonRpcRequest,
-  ToolDefinition,
-  ZotWeaveConfig,
-} from "../types";
+import {
+  resolveContentLimits,
+  type HttpRequestData,
+  type HttpResponseData,
+  type JsonRpcRequest,
+  type ToolDefinition,
+  type ZotWeaveConfig,
+} from "../types.ts";
 
 export const SUPPORTED_PROTOCOL_VERSIONS = [
   "2025-06-18",
@@ -111,34 +112,55 @@ export class McpHttpHandler {
     const path = (req.path || "/").replace(/\/+$/, "") || "/";
     const config = this.opts.getConfig();
 
-    // 1. DNS rebinding defense: Host must be loopback.
+    // 1. DNS rebinding / remote access Host & Origin enforcement
     const host = headers["host"] || "";
-    if (host && !LOOPBACK_HOST_RE.test(host)) {
-      return jsonResponse(403, "Forbidden", {
-        error: "Forbidden Host header: ZotWeave only accepts loopback connections.",
-      });
-    }
+    const isLoopbackHost = !host || LOOPBACK_HOST_RE.test(host);
 
-    // 2. Origin defense: reject non-loopback browser origins.
-    const origin = headers["origin"];
-    if (origin && !LOOPBACK_ORIGIN_RE.test(origin)) {
-      return jsonResponse(403, "Forbidden", {
-        error: "Forbidden Origin header: cross-origin web requests are blocked.",
-      });
-    }
-
-    // 3. Optional Bearer token authentication (except /health basic ping if desired; enforce on /mcp).
-    if (path === "/mcp" && config.authToken && config.authToken.trim().length > 0) {
-      const expected = `Bearer ${config.authToken.trim()}`;
-      const provided = headers["authorization"] || "";
-      if (provided !== expected) {
-        return jsonResponse(401, "Unauthorized", {
-          error: "Unauthorized: valid Bearer token required in Authorization header.",
+    if (!config.allowRemote) {
+      if (!isLoopbackHost) {
+        return jsonResponse(403, "Forbidden", {
+          error:
+            "Forbidden Host header: ZotWeave only accepts loopback connections unless 'Allow remote access' is enabled in Zotero Preferences → ZotWeave.",
+        });
+      }
+      const origin = headers["origin"];
+      if (origin && !LOOPBACK_ORIGIN_RE.test(origin)) {
+        return jsonResponse(403, "Forbidden", {
+          error: "Forbidden Origin header: cross-origin web requests are blocked.",
+        });
+      }
+    } else {
+      // Even with remote access enabled, reject arbitrary cross-origin browser requests unless Bearer auth is presented.
+      const origin = headers["origin"];
+      const hasAuth = Boolean(headers["authorization"]);
+      if (origin && !LOOPBACK_ORIGIN_RE.test(origin) && !hasAuth) {
+        return jsonResponse(403, "Forbidden", {
+          error: "Forbidden Origin header: remote browser requests require Authorization header.",
         });
       }
     }
 
-    // 4. Health & diagnostics endpoint
+    // 2. Bearer token authentication on /mcp
+    const configuredToken = (config.authToken || "").trim();
+    if (path === "/mcp") {
+      if (!isLoopbackHost && config.requireAuthForRemote !== false && !configuredToken) {
+        return jsonResponse(401, "Unauthorized", {
+          error:
+            "Remote access requires a Bearer token. Generate or set a token in Zotero Preferences → ZotWeave (or disable 'Require Bearer token for remote requests').",
+        });
+      }
+      if (configuredToken.length > 0) {
+        const expected = `Bearer ${configuredToken}`;
+        const provided = headers["authorization"] || "";
+        if (provided !== expected) {
+          return jsonResponse(401, "Unauthorized", {
+            error: "Unauthorized: valid Bearer token required in Authorization header.",
+          });
+        }
+      }
+    }
+
+    // 3. Health & diagnostics endpoint
     if (path === "/health" || path === "/") {
       if (method !== "GET" && method !== "HEAD") {
         return jsonResponse(405, "Method Not Allowed", { error: "Use GET /health" }, { Allow: "GET, HEAD" });
@@ -152,9 +174,12 @@ export class McpHttpHandler {
         transport: "streamable-http",
         supportedProtocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
         activeSessions: this.getSessionCount(),
+        allowRemote: Boolean(config.allowRemote),
+        contentPreset: config.contentPreset || "standard",
+        semanticEnabled: Boolean(config.semantic?.enabled),
         mode: config.mode,
         allowTrash: config.allowTrash,
-        authRequired: Boolean(config.authToken && config.authToken.trim().length > 0),
+        authRequired: Boolean(configuredToken.length > 0 || (config.allowRemote && config.requireAuthForRemote !== false)),
         ...health,
       });
     }
@@ -395,6 +420,7 @@ export class McpHttpHandler {
       try {
         const data = await tool.handler(args, {
           config,
+          limits: resolveContentLimits(config),
           pluginVersion: this.opts.pluginVersion,
         });
         const text = typeof data === "string" ? data : JSON.stringify(data, null, 2);

@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { McpHttpHandler } from "../zotero-plugin/src/server/mcp-handler.ts";
+import { resolveContentLimits } from "../zotero-plugin/src/types.ts";
 import { computeRelevanceScore, extractSnippets } from "../zotero-plugin/src/utils/formatters.ts";
 import { htmlToPlainText, markdownToZoteroHtml } from "../zotero-plugin/src/utils/markdown.ts";
 
@@ -239,4 +240,62 @@ test("McpHttpHandler enforces MCP 2025-03-26 Streamable HTTP, security, and read
   });
   assert.equal(delRes.status, 204);
   assert.equal(handler.getSessionCount(), 0);
+});
+
+test("Remote access Host/Token enforcement and content presets", async () => {
+  // Content presets
+  const baseCfg = {
+    enabled: true,
+    port: 23121,
+    allowRemote: true,
+    requireAuthForRemote: true,
+    mode: "readwrite",
+    allowTrash: false,
+    authToken: "",
+    debug: false,
+    contentPreset: "minimal",
+    maxContentChars: 9999,
+    defaultSearchLimit: 22,
+    maxAttachments: 7,
+    maxNotes: 6,
+    maxAnnotations: 33,
+    includeWebpageSnapshots: false,
+    includeMetadata: true,
+    compressWhitespace: true,
+  };
+  assert.equal(resolveContentLimits({ ...baseCfg, contentPreset: "minimal" }).maxContentChars, 1500);
+  assert.equal(resolveContentLimits({ ...baseCfg, contentPreset: "preview" }).maxContentChars, 4000);
+  assert.equal(resolveContentLimits({ ...baseCfg, contentPreset: "standard" }).maxContentChars, 12000);
+  assert.equal(resolveContentLimits({ ...baseCfg, contentPreset: "complete" }).maxContentChars, 60000);
+  assert.equal(resolveContentLimits({ ...baseCfg, contentPreset: "custom" }).maxContentChars, 9999);
+  assert.equal(resolveContentLimits({ ...baseCfg, contentPreset: "custom" }).defaultSearchLimit, 22);
+
+  let cfg = { ...baseCfg };
+  const handler = new McpHttpHandler({
+    pluginVersion: "0.1.0",
+    getConfig: () => cfg,
+    getTools: () => [],
+    getHealth: async () => ({}),
+  });
+
+  // Remote Host without configured token must be rejected when requireAuthForRemote=true
+  const noTok = await handler.handleHttp({
+    method: "POST",
+    path: "/mcp",
+    queryString: "",
+    headers: { host: "192.168.1.42:23121" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+  });
+  assert.equal(noTok.status, 401);
+
+  // Remote Host with valid Bearer token succeeds
+  cfg = { ...cfg, authToken: "lan-secret" };
+  const okRemote = await handler.handleHttp({
+    method: "POST",
+    path: "/mcp",
+    queryString: "",
+    headers: { host: "192.168.1.42:23121", authorization: "Bearer lan-secret" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+  });
+  assert.equal(okRemote.status, 200);
 });

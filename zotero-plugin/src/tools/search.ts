@@ -69,7 +69,7 @@ export function createSearchTools(): ToolDefinition[] {
         },
         additionalProperties: false,
       },
-      async handler(args) {
+      async handler(args, ctx) {
         const libraryID = resolveLibraryID(args.libraryID);
         const query = typeof args.query === "string" ? args.query.trim() : "";
         const author = typeof args.author === "string" ? args.author.trim() : "";
@@ -78,7 +78,8 @@ export function createSearchTools(): ToolDefinition[] {
         const itemType = typeof args.itemType === "string" ? args.itemType.trim() : "";
         const yearFrom = typeof args.yearFrom === "number" ? args.yearFrom : null;
         const yearTo = typeof args.yearTo === "number" ? args.yearTo : null;
-        const limit = Math.min(Math.max(Number(args.limit) || 15, 1), 50);
+        const defaultLimit = ctx.limits?.defaultSearchLimit || 15;
+        const limit = Math.min(Math.max(Number(args.limit) || defaultLimit, 1), 100);
         const offset = Math.max(Number(args.offset) || 0, 0);
         const sortBy = typeof args.sortBy === "string" ? args.sortBy : query ? "relevance" : "dateAdded";
 
@@ -330,12 +331,13 @@ export function createSearchTools(): ToolDefinition[] {
         },
         additionalProperties: false,
       },
-      async handler(args) {
+      async handler(args, ctx) {
         const libraryID = resolveLibraryID(args.libraryID);
         const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
         const color = typeof args.color === "string" ? args.color.trim().toLowerCase() : "";
         const tag = typeof args.tag === "string" ? args.tag.trim().toLowerCase() : "";
-        const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 100);
+        const defaultCap = ctx.limits?.maxAnnotations || 50;
+        const limit = Math.min(Math.max(Number(args.limit) || Math.min(defaultCap, 50), 1), 200);
 
         const s = new Zotero.Search({ libraryID });
         s.addCondition("deleted", "false");

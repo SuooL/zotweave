@@ -1,7 +1,7 @@
 import { ZotWeaveHttpServer } from "./server/http-server";
 import { McpHttpHandler } from "./server/mcp-handler";
 import { createAllTools } from "./tools/registry";
-import type { ToolDefinition, ZotWeaveConfig, ZotWeaveMode } from "./types";
+import type { ContentPreset, ToolDefinition, ZotWeaveConfig, ZotWeaveMode } from "./types";
 
 declare const Zotero: any;
 declare const Services: any;
@@ -21,6 +21,8 @@ function writePref(key: string, value: boolean | number | string): void {
   Zotero.Prefs.set(PREF_PREFIX + key, value, true);
 }
 
+const VALID_PRESETS = new Set<ContentPreset>(["minimal", "preview", "standard", "complete", "custom"]);
+
 export class ZotWeaveAddon {
   public id = "zotweave@suool.dev";
   public version = "0.1.0";
@@ -36,43 +38,118 @@ export class ZotWeaveAddon {
   public getConfig(): ZotWeaveConfig {
     const modeRaw = String(readPref("mode", "readwrite"));
     const mode: ZotWeaveMode = modeRaw === "readonly" ? "readonly" : "readwrite";
+    const presetRaw = String(readPref("contentPreset", "standard")) as ContentPreset;
+    const contentPreset: ContentPreset = VALID_PRESETS.has(presetRaw) ? presetRaw : "standard";
     const port = Number(readPref("port", 23121)) || 23121;
-    const maxContentChars = Number(readPref("maxContentChars", 24000)) || 24000;
+    const costRaw = parseFloat(String(readPref("costPerMillionTokens", "0")));
+
     return {
       enabled: Boolean(readPref("enabled", true)),
       port: port >= 1024 && port <= 65535 ? port : 23121,
+      allowRemote: Boolean(readPref("allowRemote", false)),
+      requireAuthForRemote: Boolean(readPref("requireAuthForRemote", true)),
       mode,
       allowTrash: Boolean(readPref("allowTrash", false)),
       authToken: String(readPref("authToken", "")),
-      maxContentChars,
       debug: Boolean(readPref("debug", false)),
+      contentPreset,
+      maxContentChars: Number(readPref("maxContentChars", 12000)) || 12000,
+      defaultSearchLimit: Number(readPref("defaultSearchLimit", 15)) || 15,
+      maxAttachments: Number(readPref("maxAttachments", 10)) || 10,
+      maxNotes: Number(readPref("maxNotes", 10)) || 10,
+      maxAnnotations: Number(readPref("maxAnnotations", 50)) || 50,
+      includeWebpageSnapshots: Boolean(readPref("includeWebpageSnapshots", false)),
+      includeMetadata: Boolean(readPref("includeMetadata", true)),
+      compressWhitespace: Boolean(readPref("compressWhitespace", true)),
+      semantic: {
+        enabled: Boolean(readPref("semanticEnabled", false)),
+        baseUrl: String(readPref("embeddingBaseUrl", "http://127.0.0.1:11434/v1")),
+        apiKey: String(readPref("embeddingApiKey", "")),
+        model: String(readPref("embeddingModel", "bge-m3")),
+        dimensions: Number(readPref("embeddingDimensions", 0)) || 0,
+        timeoutSec: Math.max(5, Math.min(Number(readPref("embeddingTimeoutSec", 30)) || 30, 600)),
+        batchSize: Math.max(1, Math.min(Number(readPref("embeddingBatchSize", 16)) || 16, 64)),
+        rateLimitRpm: Math.max(0, Number(readPref("rateLimitRpm", 0)) || 0),
+        rateLimitTpm: Math.max(0, Number(readPref("rateLimitTpm", 0)) || 0),
+        costPerMillionTokens: Number.isFinite(costRaw) && costRaw >= 0 ? costRaw : 0,
+        autoUpdateIndex: Boolean(readPref("autoUpdateIndex", true)),
+        chunkChars: Math.max(200, Math.min(Number(readPref("indexChunkChars", 700)) || 700, 3000)),
+        chunkOverlap: Math.max(0, Math.min(Number(readPref("indexChunkOverlap", 100)) || 100, 500)),
+        maxChunksPerItem: Math.max(1, Math.min(Number(readPref("indexMaxChunksPerItem", 24)) || 24, 100)),
+        indexDbPath: String(readPref("indexDbPath", "")),
+        hybridSearchDefault: Boolean(readPref("hybridSearchDefault", true)),
+      },
     };
   }
 
-  public updateConfig(partial: Partial<ZotWeaveConfig>): ZotWeaveConfig {
+  public updateConfig(
+    partial: Partial<Omit<ZotWeaveConfig, "semantic">> & {
+      semantic?: Partial<ZotWeaveConfig["semantic"]>;
+    }
+  ): ZotWeaveConfig {
     if (partial.enabled !== undefined) writePref("enabled", Boolean(partial.enabled));
     if (partial.port !== undefined) writePref("port", Number(partial.port));
+    if (partial.allowRemote !== undefined) writePref("allowRemote", Boolean(partial.allowRemote));
+    if (partial.requireAuthForRemote !== undefined) writePref("requireAuthForRemote", Boolean(partial.requireAuthForRemote));
     if (partial.mode !== undefined) writePref("mode", partial.mode);
     if (partial.allowTrash !== undefined) writePref("allowTrash", Boolean(partial.allowTrash));
     if (partial.authToken !== undefined) writePref("authToken", String(partial.authToken));
-    if (partial.maxContentChars !== undefined) writePref("maxContentChars", Number(partial.maxContentChars));
     if (partial.debug !== undefined) writePref("debug", Boolean(partial.debug));
+
+    if (partial.contentPreset !== undefined) writePref("contentPreset", partial.contentPreset);
+    if (partial.maxContentChars !== undefined) writePref("maxContentChars", Number(partial.maxContentChars));
+    if (partial.defaultSearchLimit !== undefined) writePref("defaultSearchLimit", Number(partial.defaultSearchLimit));
+    if (partial.maxAttachments !== undefined) writePref("maxAttachments", Number(partial.maxAttachments));
+    if (partial.maxNotes !== undefined) writePref("maxNotes", Number(partial.maxNotes));
+    if (partial.maxAnnotations !== undefined) writePref("maxAnnotations", Number(partial.maxAnnotations));
+    if (partial.includeWebpageSnapshots !== undefined) writePref("includeWebpageSnapshots", Boolean(partial.includeWebpageSnapshots));
+    if (partial.includeMetadata !== undefined) writePref("includeMetadata", Boolean(partial.includeMetadata));
+    if (partial.compressWhitespace !== undefined) writePref("compressWhitespace", Boolean(partial.compressWhitespace));
+
+    if (partial.semantic) {
+      const s = partial.semantic;
+      if (s.enabled !== undefined) writePref("semanticEnabled", Boolean(s.enabled));
+      if (s.baseUrl !== undefined) writePref("embeddingBaseUrl", String(s.baseUrl));
+      if (s.apiKey !== undefined) writePref("embeddingApiKey", String(s.apiKey));
+      if (s.model !== undefined) writePref("embeddingModel", String(s.model));
+      if (s.dimensions !== undefined) writePref("embeddingDimensions", Number(s.dimensions));
+      if (s.timeoutSec !== undefined) writePref("embeddingTimeoutSec", Number(s.timeoutSec));
+      if (s.batchSize !== undefined) writePref("embeddingBatchSize", Number(s.batchSize));
+      if (s.rateLimitRpm !== undefined) writePref("rateLimitRpm", Number(s.rateLimitRpm));
+      if (s.rateLimitTpm !== undefined) writePref("rateLimitTpm", Number(s.rateLimitTpm));
+      if (s.costPerMillionTokens !== undefined) writePref("costPerMillionTokens", String(s.costPerMillionTokens));
+      if (s.autoUpdateIndex !== undefined) writePref("autoUpdateIndex", Boolean(s.autoUpdateIndex));
+      if (s.chunkChars !== undefined) writePref("indexChunkChars", Number(s.chunkChars));
+      if (s.chunkOverlap !== undefined) writePref("indexChunkOverlap", Number(s.chunkOverlap));
+      if (s.maxChunksPerItem !== undefined) writePref("indexMaxChunksPerItem", Number(s.maxChunksPerItem));
+      if (s.indexDbPath !== undefined) writePref("indexDbPath", String(s.indexDbPath));
+      if (s.hybridSearchDefault !== undefined) writePref("hybridSearchDefault", Boolean(s.hybridSearchDefault));
+    }
+
     return this.getConfig();
   }
 
   public getStatus(): Record<string, unknown> {
     const cfg = this.getConfig();
+    const bindHost = this.httpServer?.isRemoteBound() ? "0.0.0.0" : "127.0.0.1";
+    const port = this.httpServer?.getPort() ?? cfg.port;
     return {
       running: Boolean(this.httpServer?.isRunning()),
-      port: this.httpServer?.getPort() ?? cfg.port,
-      endpoint: `http://127.0.0.1:${this.httpServer?.getPort() ?? cfg.port}/mcp`,
-      healthUrl: `http://127.0.0.1:${this.httpServer?.getPort() ?? cfg.port}/health`,
+      bindHost,
+      port,
+      allowRemote: Boolean(this.httpServer?.isRemoteBound()),
+      endpoint: `http://127.0.0.1:${port}/mcp`,
+      healthUrl: `http://127.0.0.1:${port}/health`,
       lastError: this.httpServer?.getLastError() || null,
       activeSessions: this.mcpHandler?.getSessionCount() ?? 0,
       toolCount: this.tools.length,
       config: {
         ...cfg,
         authToken: cfg.authToken ? "***configured***" : "",
+        semantic: {
+          ...cfg.semantic,
+          apiKey: cfg.semantic.apiKey ? "***configured***" : "",
+        },
       },
       zoteroVersion: String(Zotero.version || "unknown"),
       betterBibTeX: Boolean(Zotero.BetterBibTeX),
@@ -104,6 +181,7 @@ export class ZotWeaveAddon {
         return {
           zoteroVersion: String(Zotero.version || "unknown"),
           port: this.httpServer?.getPort() ?? this.getConfig().port,
+          bindHost: this.httpServer?.isRemoteBound() ? "0.0.0.0" : "127.0.0.1",
           librariesCount: libs.length,
           toolCount: this.tools.length,
           betterBibTeX: Boolean(Zotero.BetterBibTeX),
@@ -127,11 +205,15 @@ export class ZotWeaveAddon {
       Zotero.logError(err);
     }
 
-    // Watch preference changes for live reload
+    // Watch server lifecycle preference changes for live reload
     this.prefObserver = {
       observe: (_subject: any, topic: string, data: string) => {
         if (topic !== "nsPref:changed") return;
-        if (data === PREF_PREFIX + "enabled" || data === PREF_PREFIX + "port") {
+        if (
+          data === PREF_PREFIX + "enabled" ||
+          data === PREF_PREFIX + "port" ||
+          data === PREF_PREFIX + "allowRemote"
+        ) {
           this.scheduleApplyServerState();
         }
       },
@@ -161,7 +243,7 @@ export class ZotWeaveAddon {
       return;
     }
     try {
-      this.httpServer.start(cfg.port);
+      this.httpServer.start(cfg.port, cfg.allowRemote);
     } catch (err) {
       Zotero.logError(err);
     }
@@ -172,13 +254,9 @@ export class ZotWeaveAddon {
     this.applyServerState();
   }
 
-  public onMainWindowLoad(_window: any): void {
-    // Reserved for future quick-menu actions
-  }
+  public onMainWindowLoad(_window: any): void {}
 
-  public onMainWindowUnload(_window: any): void {
-    // Reserved for future cleanup
-  }
+  public onMainWindowUnload(_window: any): void {}
 
   public async shutdown(): Promise<void> {
     if (this.restartTimer) {
@@ -207,7 +285,6 @@ export class ZotWeaveAddon {
   }
 }
 
-// Mount onto Zotero global when loaded via bootstrap.js
 if (typeof Zotero !== "undefined") {
   Zotero.ZotWeave = new ZotWeaveAddon();
 }

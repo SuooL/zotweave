@@ -252,9 +252,15 @@ export function serializeItemCompact(item: any): CompactItemSummary {
   };
 }
 
-export async function serializeItemDetailed(item: any): Promise<Record<string, unknown>> {
+export async function serializeItemDetailed(
+  item: any,
+  opts: { maxAttachments?: number; maxNotes?: number; includeMetadata?: boolean } = {}
+): Promise<Record<string, unknown>> {
   const Z = (globalThis as any).Zotero;
   const compact = serializeItemCompact(item);
+  const maxAttachments = Math.max(1, opts.maxAttachments ?? 10);
+  const maxNotes = Math.max(1, opts.maxNotes ?? 10);
+  const includeMetadata = opts.includeMetadata !== false;
 
   const fields = [
     "abstractNote",
@@ -275,9 +281,11 @@ export async function serializeItemDetailed(item: any): Promise<Record<string, u
   ];
 
   const metadata: Record<string, string> = {};
-  for (const f of fields) {
-    const val = safeGetField(item, f);
-    if (val) metadata[f] = val;
+  if (includeMetadata) {
+    for (const f of fields) {
+      const val = safeGetField(item, f);
+      if (val) metadata[f] = val;
+    }
   }
 
   let collectionsDetailed: Array<{ key: string; name: string }> = [];
@@ -295,10 +303,13 @@ export async function serializeItemDetailed(item: any): Promise<Record<string, u
 
   const attachments: Array<Record<string, unknown>> = [];
   const notes: Array<Record<string, unknown>> = [];
+  let totalAttachments = 0;
+  let totalNotes = 0;
 
   if (item.isRegularItem?.()) {
     const attIds: number[] = item.getAttachments?.() || [];
-    const loadedAtts: any[] = attIds.length ? (await Z?.Items?.getAsync?.(attIds)) || [] : [];
+    totalAttachments = attIds.length;
+    const loadedAtts: any[] = attIds.length ? (await Z?.Items?.getAsync?.(attIds.slice(0, maxAttachments))) || [] : [];
     for (const att of loadedAtts) {
       if (!att || att.deleted) continue;
       let filePath: string | null = null;
@@ -325,7 +336,8 @@ export async function serializeItemDetailed(item: any): Promise<Record<string, u
     }
 
     const noteIds: number[] = item.getNotes?.() || [];
-    const loadedNotes: any[] = noteIds.length ? (await Z?.Items?.getAsync?.(noteIds)) || [] : [];
+    totalNotes = noteIds.length;
+    const loadedNotes: any[] = noteIds.length ? (await Z?.Items?.getAsync?.(noteIds.slice(0, maxNotes))) || [] : [];
     for (const note of loadedNotes) {
       if (!note || note.deleted) continue;
       const plain = htmlToPlainText(note.getNote?.() || "");
@@ -342,9 +354,11 @@ export async function serializeItemDetailed(item: any): Promise<Record<string, u
   return {
     ...compact,
     creators: getItemCreators(item),
-    metadata,
+    ...(includeMetadata ? { metadata } : {}),
     collections: collectionsDetailed,
+    totalAttachments,
     attachments,
+    totalNotes,
     notes,
     dateModified: String(item.dateModified || ""),
   };

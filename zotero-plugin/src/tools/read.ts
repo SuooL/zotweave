@@ -137,12 +137,16 @@ export function createReadTools(): ToolDefinition[] {
         required: ["itemKey"],
         additionalProperties: false,
       },
-      async handler(args) {
+      async handler(args, ctx) {
         const item = await getItemByKey(
           String(args.itemKey || ""),
           args.libraryID !== undefined ? resolveLibraryID(args.libraryID) : undefined
         );
-        return serializeItemDetailed(item);
+        return serializeItemDetailed(item, {
+          maxAttachments: ctx.limits?.maxAttachments,
+          maxNotes: ctx.limits?.maxNotes,
+          includeMetadata: ctx.limits?.includeMetadata,
+        });
       },
     },
 
@@ -185,17 +189,20 @@ export function createReadTools(): ToolDefinition[] {
         const targetKey = String(args.attachmentKey || args.itemKey || "").trim();
         const item = await getItemByKey(targetKey, libArg);
 
-        const maxChars = Math.min(
-          Math.max(Number(args.maxChars) || ctx.config.maxContentChars || 24000, 500),
-          80000
-        );
+        const defaultMax = ctx.limits?.maxContentChars || 12000;
+        const maxChars = Math.min(Math.max(Number(args.maxChars) || defaultMax, 500), 120000);
         const offset = Math.max(Number(args.offset) || 0, 0);
         const pageStart = typeof args.pageStart === "number" ? Math.max(1, args.pageStart) : null;
         const pageEnd = typeof args.pageEnd === "number" ? Math.max(1, args.pageEnd) : null;
+        const compress = ctx.limits?.compressWhitespace !== false;
+        const includeSnapshots = Boolean(ctx.limits?.includeWebpageSnapshots);
+
+        const normalizeText = (raw: string): string =>
+          compress ? raw.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim() : raw;
 
         // Case A: Note item
         if (item.isNote?.()) {
-          const full = htmlToPlainText(item.getNote?.() || "");
+          const full = normalizeText(htmlToPlainText(item.getNote?.() || ""));
           const chunk = full.slice(offset, offset + maxChars);
           return {
             itemKey: String(item.key),
@@ -214,19 +221,25 @@ export function createReadTools(): ToolDefinition[] {
         let attachment = item.isAttachment?.() ? item : null;
         if (!attachment && item.isRegularItem?.()) {
           const attIds: number[] = item.getAttachments?.() || [];
-          const atts = attIds.map((id) => Zotero.Items.get(id)).filter(Boolean);
-          attachment =
-            atts.find(
-              (a) =>
-                a.attachmentContentType === "application/pdf" ||
-                /\.pdf$/i.test(String(a.attachmentFilename || ""))
-            ) ||
-            atts[0] ||
-            null;
+          const atts: any[] = attIds.length ? (await Zotero.Items.getAsync(attIds)) || [] : [];
+          const pdfAtt = atts.find(
+            (a) =>
+              a &&
+              !a.deleted &&
+              (a.attachmentContentType === "application/pdf" ||
+                /\.pdf$/i.test(String(a.attachmentFilename || "")))
+          );
+          const fallbackAtt = atts.find((a) => {
+            if (!a || a.deleted) return false;
+            const ct = String(a.attachmentContentType || "");
+            if (!includeSnapshots && ct === "text/html") return false;
+            return true;
+          });
+          attachment = pdfAtt || fallbackAtt || null;
         }
 
         if (!attachment) {
-          const abstract = safeGetField(item, "abstractNote");
+          const abstract = normalizeText(safeGetField(item, "abstractNote"));
           return {
             itemKey: String(item.key),
             title: safeGetField(item, "title"),
@@ -243,17 +256,19 @@ export function createReadTools(): ToolDefinition[] {
           maxPages: pageEnd || undefined,
           preferPages: pageStart !== null || pageEnd !== null,
         });
-        let fullText = extracted.text;
+        let fullText = normalizeText(extracted.text);
         let selectedPageRange: string | null = null;
 
         if (extracted.pages && extracted.pages.length > 0 && (pageStart !== null || pageEnd !== null)) {
           const startIdx = Math.max(0, (pageStart || 1) - 1);
           const endIdx = Math.min(extracted.pages.length, pageEnd || extracted.pages.length);
           selectedPageRange = `${startIdx + 1}-${endIdx}`;
-          fullText = extracted.pages
-            .slice(startIdx, endIdx)
-            .map((txt, idx) => `--- Page ${startIdx + idx + 1} ---\n${txt.trim()}`)
-            .join("\n\n");
+          fullText = normalizeText(
+            extracted.pages
+              .slice(startIdx, endIdx)
+              .map((txt, idx) => `--- Page ${startIdx + idx + 1} ---\n${txt.trim()}`)
+              .join("\n\n")
+          );
         }
 
         const chunk = fullText.slice(offset, offset + maxChars);
@@ -297,19 +312,21 @@ export function createReadTools(): ToolDefinition[] {
         required: ["itemKey"],
         additionalProperties: false,
       },
-      async handler(args) {
+      async handler(args, ctx) {
         const libArg = args.libraryID !== undefined ? resolveLibraryID(args.libraryID) : undefined;
         const item = await getItemByKey(String(args.itemKey || ""), libArg);
         const color = typeof args.color === "string" ? args.color.trim().toLowerCase() : "";
         const tag = typeof args.tag === "string" ? args.tag.trim().toLowerCase() : "";
+        const maxAnns = ctx.limits?.maxAnnotations || 50;
 
         const attachments: any[] = [];
         if (item.isAttachment?.()) {
           attachments.push(item);
         } else if (item.isRegularItem?.()) {
-          for (const aid of item.getAttachments?.() || []) {
-            const att = Zotero.Items.get(aid);
-            if (att) attachments.push(att);
+          const attIds: number[] = item.getAttachments?.() || [];
+          const loaded: any[] = attIds.length ? (await Zotero.Items.getAsync(attIds)) || [] : [];
+          for (const att of loaded) {
+            if (att && !att.deleted) attachments.push(att);
           }
         }
 
@@ -337,11 +354,14 @@ export function createReadTools(): ToolDefinition[] {
         }
 
         annotations.sort((a, b) => String(a.sortIndex).localeCompare(String(b.sortIndex)));
+        const sliced = annotations.slice(0, maxAnns);
         return {
           itemKey: String(item.key),
           title: safeGetField(item, "title"),
-          count: annotations.length,
-          annotations,
+          total: annotations.length,
+          count: sliced.length,
+          truncated: sliced.length < annotations.length,
+          annotations: sliced,
         };
       },
     },

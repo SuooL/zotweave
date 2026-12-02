@@ -56,6 +56,7 @@ function writeUtf8Body(response: any, body: string): void {
 export class ZotWeaveHttpServer {
   private server: any = null;
   private currentPort: number | null = null;
+  private currentAllowRemote = false;
   private handler: McpHttpHandler;
   private lastError: string | null = null;
 
@@ -71,11 +72,15 @@ export class ZotWeaveHttpServer {
     return this.currentPort;
   }
 
+  public isRemoteBound(): boolean {
+    return this.currentAllowRemote;
+  }
+
   public getLastError(): string | null {
     return this.lastError;
   }
 
-  public start(port: number): void {
+  public start(port: number, allowRemote = false): void {
     this.stop();
     this.lastError = null;
     const safePort = Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : 23121;
@@ -112,17 +117,26 @@ export class ZotWeaveHttpServer {
     });
 
     try {
-      // Mozilla HttpServer.start(port) binds strictly to loopback (127.0.0.1 / localhost).
-      srv.start(safePort);
+      if (allowRemote && typeof srv._start === "function") {
+        // Bind 0.0.0.0 so LAN / remote SSH / container agents can reach Zotero.
+        srv._start(safePort, "0.0.0.0");
+        this.currentAllowRemote = true;
+      } else {
+        // Default: bind strictly to loopback (127.0.0.1 / localhost).
+        srv.start(safePort);
+        this.currentAllowRemote = false;
+      }
       this.server = srv;
       this.currentPort = safePort;
       if (typeof Zotero !== "undefined" && Zotero.debug) {
-        Zotero.debug(`[ZotWeave] Streamable HTTP MCP server listening on http://127.0.0.1:${safePort}/mcp`);
+        const bindHost = this.currentAllowRemote ? "0.0.0.0" : "127.0.0.1";
+        Zotero.debug(`[ZotWeave] Streamable HTTP MCP server listening on http://${bindHost}:${safePort}/mcp`);
       }
     } catch (err: any) {
       this.lastError = err?.message || String(err);
       this.server = null;
       this.currentPort = null;
+      this.currentAllowRemote = false;
       throw err;
     }
   }
