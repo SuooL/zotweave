@@ -109,6 +109,15 @@ npm run test:live   # Requires Zotero running with ZotWeave .xpi installed
 
 ---
 
+## Development & Branching Workflow / 开发规范
+
+ZotWeave follows a strict **`main` ← `dev` ← `feat/*` / `fix/*`** workflow with automated CI (`build`, `verify:sync`, unit & bridge tests) and tag-driven `.xpi` GitHub Releases.
+
+- Full contributor rules & commit conventions: [CONTRIBUTING.md](./CONTRIBUTING.md)
+- Branch topology, merge gates, release pipeline & GitHub branch protection: [docs/development-workflow.md](./docs/development-workflow.md)
+
+---
+
 ## License
 
 MIT © SuooL & Contributors

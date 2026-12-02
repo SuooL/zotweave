@@ -11,6 +11,7 @@
   "scripts": {
     "build:xpi": "node zotero-plugin/scripts/build-xpi.mjs",
     "sync": "node scripts/sync.mjs",
+    "verify:sync": "node scripts/verify-sync.mjs",
     "build": "npm run build:xpi && npm run sync",
     "doctor": "node scripts/doctor.mjs",
     "install:clients": "node scripts/install.mjs",

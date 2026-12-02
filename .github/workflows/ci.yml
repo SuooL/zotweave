@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  pull_request:
+    branches:
+      - main
+      - dev
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: zotero-plugin/package-lock.json
+
+      - name: Install Zotero plugin build dependencies
+        working-directory: zotero-plugin
+        run: npm ci
+
+      - name: Build XPI and sync multi-client adapters
+        run: npm run build
+
+      - name: Verify shared assets have zero drift
+        run: npm run verify:sync
+
+      - name: Validate built XPI structure
+        run: |
+          test -f zotero-plugin/dist/zotweave.xpi
+          unzip -l zotero-plugin/dist/zotweave.xpi | grep -q "manifest.json"
+          unzip -l zotero-plugin/dist/zotweave.xpi | grep -q "bootstrap.js"
+          unzip -l zotero-plugin/dist/zotweave.xpi | grep -q "content/zotweave.js"
+          unzip -l zotero-plugin/dist/zotweave.xpi | grep -q "content/preferences.xhtml"
+
+      - name: Run automated test suite
+        run: npm test
+
+      - name: Upload XPI build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zotweave-xpi
+          path: zotero-plugin/dist/zotweave*.xpi
+          retention-days: 14
