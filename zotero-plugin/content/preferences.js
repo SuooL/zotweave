@@ -2,6 +2,7 @@
 
 (function () {
   let activeClient = "antigravity";
+  let activeTab = "server";
   let lang = typeof Zotero !== "undefined" && String(Zotero.locale || "").toLowerCase().startsWith("zh") ? "zh" : "en";
   let pollTimer = null;
 
@@ -22,13 +23,38 @@
 
   const I18N = {
     en: {
-      subtitle: "Unified Zotero MCP · Antigravity / DeepSeek Harness / Codex / Claude",
-      tabServer: "Server",
-      tabContent: "Content",
-      tabSemantic: "Semantic",
-      tabIndex: "Index",
-      tabClients: "Clients",
-      secServer: "MCP Server",
+      mainHeading: "MCP Service & Settings",
+      footerTagline: "ZotWeave · Unified Zotero MCP for Antigravity, DeepSeek Harness, Codex & Claude",
+      tabServer: "Server & Remote",
+      tabContent: "Content Presets",
+      tabSemantic: "Semantic & API",
+      tabIndex: "Index & Stats",
+      tabClients: "Client Config",
+      infoServerTitle: "Streamable HTTP MCP Service",
+      infoServerDesc: "Exposes 23 native Zotero tools for metadata, FTS5 full-text, paged PDF reading, semantic retrieval, citations, and safe writes.",
+      stepServer1: "Enable server",
+      stepServer2: "Configure access & token",
+      stepServer3: "Connect AI clients",
+      infoContentTitle: "Content & Token Budget Presets",
+      infoContentDesc: "Control default PDF slice lengths, item counts, and whitespace compression so AI agents stay fast and within context limits.",
+      stepContent1: "Pick a preset",
+      stepContent2: "Fine-tune in Custom",
+      stepContent3: "Enable compression",
+      infoSemanticTitle: "Universal Embedding & Hybrid Search",
+      infoSemanticDesc: "Point to any localhost Ollama, LAN vLLM/Xinference, or cloud OpenAI-compatible embedding URL. Supports cross-lingual retrieval and FTS5 RRF fusion.",
+      stepSem1: "Configure Base URL",
+      stepSem2: "Test connection",
+      stepSem3: "Build index",
+      infoIndexTitle: "Local Int8 Vector Index Engine",
+      infoIndexDesc: "Stores 4x smaller Int8-quantized embeddings in your local Zotero Profile directory, safe from OneDrive/iCloud database locks.",
+      stepIdx1: "Build incremental",
+      stepIdx2: "Monitor progress",
+      stepIdx3: "Enable auto-sync",
+      infoClientsTitle: "Multi-Client Ready Configurations",
+      infoClientsDesc: "Snippets automatically reflect your live port, remote host setting, access mode, and Bearer token across all four supported AI clients.",
+      stepCli1: "Select client",
+      stepCli2: "Copy live config",
+      stepCli3: "Start querying",
       lblEnabled: "Enable Streamable HTTP MCP server",
       subEnabled: "Expose 23 search, FTS5, paged PDF, semantic, citation, and write tools",
       lblPort: "Port",
@@ -50,7 +76,6 @@
       subToken: "Optional on localhost; strongly recommended for remote access",
       btnGenToken: "Generate",
       btnClear: "Clear",
-      secContent: "Content & Token Budget Preset",
       presetMinName: "Minimal",
       presetPreName: "Preview",
       presetStdName: "Standard",
@@ -69,7 +94,6 @@
       subIncSnap: "When no PDF exists, read saved HTML snapshots",
       lblCompress: "Compress whitespace to save tokens",
       subCompress: "Collapse extra spaces and blank lines in extracted PDF text",
-      secSemantic: "Semantic Search & Universal Embedding URL",
       lblSemEnabled: "Enable semantic search",
       subSemEnabled: "Works with any local Ollama, LAN vLLM/Xinference, or cloud OpenAI-compatible URL",
       lblSemHybrid: "Default Hybrid RRF (Semantic + FTS5)",
@@ -89,7 +113,6 @@
       lblChunk: "Chunk chars / Max chunks per paper",
       lblDbPath: "Index SQLite Path",
       subDbPath: "Blank = local non-cloud Zotero Profile dir (prevents OneDrive lockups)",
-      secIndexStats: "Int8 Local Vector Index",
       statItems: "Indexed Items",
       statVectors: "Int8 Vectors",
       statDbSize: "Local DB Size",
@@ -107,19 +130,43 @@
       btnRefresh: "Refresh",
       secUsage: "Embedding API Usage",
       btnResetUsage: "Reset",
-      secClients: "Ready-to-Use Client Configurations",
       tabRemoteHttp: "Remote HTTP",
       btnCopy: "Copy",
       copied: "Copied!",
     },
     zh: {
-      subtitle: "统一 Zotero MCP 服务 · 兼容 Antigravity / DeepSeek Harness / Codex / Claude",
+      mainHeading: "MCP 服务与设置",
+      footerTagline: "ZotWeave · 统一 Zotero MCP 服务（Antigravity / DeepSeek Harness / Codex / Claude）",
       tabServer: "服务器与远程",
       tabContent: "内容预设",
       tabSemantic: "语义与 API",
       tabIndex: "索引与统计",
       tabClients: "四端配置",
-      secServer: "MCP 服务器",
+      infoServerTitle: "Streamable HTTP MCP 服务",
+      infoServerDesc: "在 Zotero 内置标准 MCP 服务，直接提供 23 个检索、FTS5 全文、分页读 PDF、语义检索、引文导出与安全写入工具。",
+      stepServer1: "启用服务",
+      stepServer2: "配置权限与令牌",
+      stepServer3: "接入 AI 客户端",
+      infoContentTitle: "内容与 Token 预算控制",
+      infoContentDesc: "按场景选择正文切片长度、条目上限与空白压缩策略，兼顾检索速度与上下文窗口开销。",
+      stepContent1: "选择预设档位",
+      stepContent2: "自定义微调参数",
+      stepContent3: "启用空白压缩",
+      infoSemanticTitle: "通用 Embedding 与混合检索",
+      infoSemanticDesc: "支持本机 Ollama、内网 vLLM/Xinference 及任意 OpenAI 兼容 URL，结合 FTS5 实现跨语言语义与关键词混合召回。",
+      stepSem1: "填写接口地址",
+      stepSem2: "测试连通性",
+      stepSem3: "构建本地索引",
+      infoIndexTitle: "本地 Int8 向量索引引擎",
+      infoIndexDesc: "采用 4 倍压缩的 Int8 量化向量，默认存放于本机 Zotero Profile 目录，彻底避免 OneDrive / iCloud 同步锁库。",
+      stepIdx1: "构建增量索引",
+      stepIdx2: "查看进度与耗时",
+      stepIdx3: "开启自动同步",
+      infoClientsTitle: "四端客户端一键配置",
+      infoClientsDesc: "以下配置会随当前端口、远程监听、访问模式与 Bearer Token 实时更新，复制即用。",
+      stepCli1: "选择客户端",
+      stepCli2: "复制实时配置",
+      stepCli3: "开始文献检索",
       lblEnabled: "启用 Streamable HTTP MCP 服务",
       subEnabled: "向 AI 客户端提供 23 个检索、FTS5、分页读 PDF、语义搜索与安全写入工具",
       lblPort: "监听端口",
@@ -141,7 +188,6 @@
       subToken: "本机可选；开启远程访问后强烈建议配置",
       btnGenToken: "随机生成",
       btnClear: "清空",
-      secContent: "内容与 Token 预算预设",
       presetMinName: "极简",
       presetPreName: "预览",
       presetStdName: "标准",
@@ -160,7 +206,6 @@
       subIncSnap: "条目不含 PDF 附件时自动读取网页快照正文",
       lblCompress: "压缩冗余空白字符以节省 Token",
       subCompress: "自动折叠 PDF 提取文本中的多余空格与连续空行",
-      secSemantic: "语义搜索与通用 Embedding URL",
       lblSemEnabled: "启用语义搜索",
       subSemEnabled: "通用 URL 配置：兼容本机 Ollama、内网服务与 OpenAI/SiliconFlow 等任意接口",
       lblSemHybrid: "默认开启混合检索（语义 + FTS5 RRF）",
@@ -180,7 +225,6 @@
       lblChunk: "分块长度（字符）/ 单篇最大块数",
       lblDbPath: "索引库路径",
       subDbPath: "留空 = 本机非云盘 Zotero Profile 目录（彻底避免 OneDrive 锁库）",
-      secIndexStats: "本地 Int8 向量索引",
       statItems: "已索引文献",
       statVectors: "Int8 向量数",
       statDbSize: "本地库体积",
@@ -198,7 +242,6 @@
       btnRefresh: "刷新",
       secUsage: "Embedding API 用量统计",
       btnResetUsage: "重置",
-      secClients: "开箱即用客户端配置（实时同步端口 / 远程 / Token）",
       tabRemoteHttp: "远程 HTTP",
       btnCopy: "复制",
       copied: "已复制！",
@@ -209,6 +252,31 @@
     return document.getElementById(id);
   }
 
+  function bindClickable(el, handler) {
+    el.addEventListener("click", handler);
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handler(e);
+      }
+    });
+  }
+
+  function updateTabIndicator() {
+    const nav = byId("zw-tabs-nav");
+    const ind = byId("zw-tab-indicator");
+    if (!nav || !ind) return;
+    const activeBtn = nav.querySelector('.zw-tab-btn[data-active="true"]');
+    if (!activeBtn) return;
+    const left = activeBtn.offsetLeft;
+    const width = activeBtn.offsetWidth;
+    if (width > 0) {
+      ind.style.left = `${left}px`;
+      ind.style.width = `${width}px`;
+      nav.setAttribute("data-indicator-ready", "true");
+    }
+  }
+
   function applyI18n() {
     const dict = I18N[lang] || I18N.en;
     document.querySelectorAll("[data-i18n]").forEach((el) => {
@@ -217,15 +285,20 @@
     });
     const langBtn = byId("zw-lang-toggle");
     if (langBtn) langBtn.textContent = lang === "zh" ? "EN" : "中文";
+    window.requestAnimationFrame(updateTabIndicator);
   }
 
   function setActiveTab(tab) {
-    document.querySelectorAll(".zw-nav-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-tab") === tab);
+    activeTab = tab;
+    document.querySelectorAll(".zw-tab-btn").forEach((btn) => {
+      const isAct = btn.getAttribute("data-tab") === tab;
+      btn.setAttribute("data-active", isAct ? "true" : "false");
+      btn.setAttribute("aria-selected", isAct ? "true" : "false");
     });
     document.querySelectorAll(".zw-panel").forEach((p) => {
       p.classList.toggle("active", p.id === `zw-panel-${tab}`);
     });
+    window.requestAnimationFrame(updateTabIndicator);
     if (tab === "index") {
       refreshSemanticStats();
     }
@@ -286,7 +359,9 @@
 
   function syncPresetUI(preset) {
     document.querySelectorAll(".zw-preset-card").forEach((card) => {
-      card.classList.toggle("active", card.getAttribute("data-preset") === preset);
+      const isAct = card.getAttribute("data-preset") === preset;
+      card.classList.toggle("active", isAct);
+      card.setAttribute("aria-pressed", isAct ? "true" : "false");
     });
     const isCustom = preset === "custom";
     const presetVals = PRESETS[preset];
@@ -365,7 +440,7 @@
         pillTxt.textContent = `${hostTag}:${status.port}`;
         pillEl.className = status.allowRemote ? "zw-status-pill zw-pill-warn" : "zw-status-pill zw-pill-ok";
       } else {
-        pillTxt.textContent = status.lastError ? "Error" : "Stopped";
+        pillTxt.textContent = status.lastError ? (lang === "zh" ? "异常" : "Error") : (lang === "zh" ? "已停止" : "Stopped");
         pillEl.className = "zw-status-pill zw-pill-err";
       }
     }
@@ -476,9 +551,10 @@
         refreshSemanticStats();
       });
 
-      document.querySelectorAll(".zw-nav-btn").forEach((btn) => {
+      document.querySelectorAll(".zw-tab-btn").forEach((btn) => {
         btn.addEventListener("click", () => setActiveTab(btn.getAttribute("data-tab") || "server"));
       });
+      window.addEventListener("resize", updateTabIndicator);
 
       // Server & Remote
       byId("zw-enabled")?.addEventListener("change", (e) => {
@@ -529,7 +605,7 @@
 
       // Content Preset Cards
       document.querySelectorAll(".zw-preset-card").forEach((card) => {
-        card.addEventListener("click", () => {
+        bindClickable(card, () => {
           const preset = card.getAttribute("data-preset") || "standard";
           addon.updateConfig({ contentPreset: preset });
           syncPresetUI(preset);
@@ -554,7 +630,7 @@
 
       // Quick Endpoint Chips & API Key Show/Hide
       document.querySelectorAll(".zw-chip").forEach((chip) => {
-        chip.addEventListener("click", () => {
+        bindClickable(chip, () => {
           const url = chip.getAttribute("data-ep-url") || "";
           const model = chip.getAttribute("data-ep-model") || "";
           addon.updateConfig({ semantic: { baseUrl: url, model } });
@@ -664,7 +740,7 @@
 
       // Client Snippets
       document.querySelectorAll(".zw-client-tab").forEach((btn) => {
-        btn.addEventListener("click", () => {
+        bindClickable(btn, () => {
           activeClient = btn.getAttribute("data-client") || "antigravity";
           document.querySelectorAll(".zw-client-tab").forEach((b) => b.classList.toggle("active", b === btn));
           refreshUI();
@@ -684,10 +760,13 @@
 
       window.addEventListener("unload", () => {
         if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        window.removeEventListener("resize", updateTabIndicator);
       });
 
+      setActiveTab(activeTab);
       refreshUI();
       refreshSemanticStats();
+      setTimeout(updateTabIndicator, 60);
     },
   };
 })();

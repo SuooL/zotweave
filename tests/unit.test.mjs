@@ -422,3 +422,37 @@ test("EmbeddingClient resolves OpenAI/Ollama/LAN endpoints, tracks usage, and ha
     server.close();
   }
 });
+
+test("preferences.xhtml and preferences.js have valid XML style block, DOM IDs, and EN/ZH i18n parity", () => {
+  const xhtml = fs.readFileSync(
+    path.resolve(__dirname, "../zotero-plugin/content/preferences.xhtml"),
+    "utf8"
+  );
+  const js = fs.readFileSync(
+    path.resolve(__dirname, "../zotero-plugin/content/preferences.js"),
+    "utf8"
+  );
+
+  // <html:style> inside XHTML/XUL must not contain raw XML-unsafe characters (<, >, &)
+  const styleMatch = xhtml.match(/<html:style>([\s\S]*?)<\/html:style>/);
+  assert.ok(styleMatch, "preferences.xhtml must contain <html:style>");
+  assert.doesNotMatch(styleMatch[1], /[&<>]/, "Unescaped XML character inside <html:style>");
+
+  // Preset cards must not use <html:button> (Zotero XUL overrides button height)
+  assert.doesNotMatch(xhtml, /<html:button[^>]*zw-preset-card/);
+
+  // Every byId("...") referenced in preferences.js must exist in preferences.xhtml
+  const xhtmlIds = new Set([...xhtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+  const jsIds = [...new Set([...js.matchAll(/byId\("([^"]+)"\)/g)].map((m) => m[1]))];
+  const missingIds = jsIds.filter((id) => !xhtmlIds.has(id));
+  assert.deepEqual(missingIds, [], `Missing DOM IDs in preferences.xhtml: ${missingIds.join(", ")}`);
+
+  // Every data-i18n key must exist in both I18N.en and I18N.zh
+  const i18nKeys = [...new Set([...xhtml.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]))];
+  const enBlock = js.match(/en:\s*\{([\s\S]*?)\n    \},/)?.[1] || "";
+  const zhBlock = js.match(/zh:\s*\{([\s\S]*?)\n    \},/)?.[1] || "";
+  const enKeys = new Set([...enBlock.matchAll(/^\s*([a-zA-Z0-9_]+):/gm)].map((m) => m[1]));
+  const zhKeys = new Set([...zhBlock.matchAll(/^\s*([a-zA-Z0-9_]+):/gm)].map((m) => m[1]));
+  assert.deepEqual(i18nKeys.filter((k) => !enKeys.has(k)), [], "Missing EN i18n keys");
+  assert.deepEqual(i18nKeys.filter((k) => !zhKeys.has(k)), [], "Missing ZH i18n keys");
+});
