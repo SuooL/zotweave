@@ -203,7 +203,11 @@ export const ZOTWEAVE_DSH_TOOLS = [
     description: "Create a new Zotero item manually or import a local file (PDF/Markdown) as an attachment.",
     parameters: {
       itemType: { type: "string", description: "Zotero itemType (default journalArticle)." },
-      fields: { type: "object", description: "Metadata fields map (title, date, DOI, url, abstractNote, etc.)." },
+      fields: {
+        type: "object",
+        additionalProperties: true,
+        description: "Metadata fields map (title, date, DOI, url, abstractNote, etc.).",
+      },
       creators: { type: "array", items: { type: "string" }, description: "Author names ('First Last')." },
       collectionKeys: { type: "array", items: { type: "string" }, description: "Target collection keys." },
       tags: { type: "array", items: { type: "string" }, description: "Tags to attach." },
@@ -220,7 +224,11 @@ export const ZOTWEAVE_DSH_TOOLS = [
     parameters: {
       itemKey: { type: "string", required: true, description: "Target itemKey." },
       libraryID: { type: "number", description: "Optional libraryID." },
-      fields: { type: "object", description: "Metadata fields to update." },
+      fields: {
+        type: "object",
+        additionalProperties: true,
+        description: "Metadata fields to update.",
+      },
       creators: { type: "array", items: { type: "string" }, description: "Optional replacement creators." },
     },
   },
