@@ -1,0 +1,15 @@
+{
+  "name": "zotweave",
+  "displayName": "ZotWeave",
+  "version": "0.1.0",
+  "description": "Weave your local Zotero library directly into Antigravity: fast metadata & FTS5 full-text search, paged PDF reading, highlight extraction, Better BibTeX/CSL citations, and safe library writes.",
+  "author": "SuooL",
+  "homepage": "https://github.com/SuooL/zotweave",
+  "repository": "https://github.com/SuooL/zotweave",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Search my Zotero library for papers on this topic and summarize key findings",
+    "Read the PDF and my highlights for a Zotero paper and write a structured summary note back to Zotero",
+    "Add these DOIs to my Zotero collection and export their Better BibTeX citations"
+  ]
+}

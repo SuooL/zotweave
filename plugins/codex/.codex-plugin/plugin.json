@@ -1,0 +1,46 @@
+{
+  "name": "zotweave",
+  "version": "0.1.0",
+  "description": "Weave your local Zotero library into OpenAI Codex: fast metadata and FTS5 full-text search, paged PDF reading, highlight extraction, Better BibTeX/CSL citations, and safe library writes.",
+  "author": {
+    "name": "SuooL",
+    "url": "https://github.com/SuooL/zotweave"
+  },
+  "homepage": "https://github.com/SuooL/zotweave",
+  "repository": "https://github.com/SuooL/zotweave",
+  "license": "MIT",
+  "keywords": [
+    "zotero",
+    "mcp",
+    "citations",
+    "bibtex",
+    "bibliography",
+    "research",
+    "papers",
+    "pdf",
+    "zotweave"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "ZotWeave",
+    "shortDescription": "Fast local Zotero search, PDF reading, citations, and writes",
+    "longDescription": "Connect Codex directly to your local Zotero desktop library through the ZotWeave plugin for fast metadata and FTS5 full-text search, paged PDF reading, personal highlight extraction, Better BibTeX/CSL citation export, DOI/arXiv imports, and structured Markdown note writing.",
+    "developerName": "SuooL",
+    "category": "Education & Research",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/SuooL/zotweave",
+    "composerIcon": "./assets/logo.svg",
+    "logo": "./assets/logo.svg",
+    "defaultPrompt": [
+      "Search my Zotero library for papers on this topic and export their BibTeX citations",
+      "Read my PDF highlights for this paper in Zotero and write a structured summary note",
+      "Import these DOIs into my Zotero collection and tag them cleanly"
+    ],
+    "brandColor": "#E11D48",
+    "screenshots": []
+  }
+}

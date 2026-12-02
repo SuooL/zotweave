@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+*.log
+zotero-plugin/build/
+zotero-plugin/dist/*.xpi
+packages/*/node_modules/
+.env
+.env.local

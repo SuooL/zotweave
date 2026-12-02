@@ -1,0 +1,10 @@
+{
+  "name": "zotweave",
+  "version": "0.1.0",
+  "description": "Weave your local Zotero library into Claude Code via ZotWeave: fast search, FTS5 full-text search, paged PDF reading, Better BibTeX/CSL citations, and safe writes.",
+  "author": {
+    "name": "SuooL"
+  },
+  "repository": "https://github.com/SuooL/zotweave",
+  "license": "MIT"
+}

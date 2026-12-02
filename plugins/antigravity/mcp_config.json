@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "zotweave": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/bridge/zotweave-mcp-bridge.mjs"
+      ],
+      "env": {
+        "ZOTWEAVE_URL": "http://127.0.0.1:23121/mcp"
+      }
+    }
+  }
+}

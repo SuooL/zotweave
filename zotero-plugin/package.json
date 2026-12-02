@@ -1,0 +1,14 @@
+{
+  "name": "zotweave-zotero-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-built Zotero 7–10 XPI plugin hosting a strict Streamable HTTP MCP server",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build-xpi.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

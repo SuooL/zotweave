@@ -1,0 +1,6 @@
+interface:
+  display_name: "ZotWeave"
+  short_description: "Fast local Zotero search, paged PDF reading, BibTeX/CSL citations, and safe writes"
+  default_prompt: "Search my Zotero library, read relevant PDFs or highlights, and help cite or organize references."
+policy:
+  allow_implicit_invocation: true

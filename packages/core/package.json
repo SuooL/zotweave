@@ -1,0 +1,11 @@
+{
+  "name": "@zotweave/core",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Zero-dependency Streamable HTTP MCP client for ZotWeave",
+  "license": "MIT",
+  "main": "./src/client.mjs",
+  "exports": {
+    ".": "./src/client.mjs"
+  }
+}

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="zw-bg" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E11D48"/>
+      <stop offset="100%" stop-color="#9F1239"/>
+    </linearGradient>
+    <linearGradient id="zw-weave" x1="28" y1="30" x2="100" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FFE4E6"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded badge with ~10% empty margin -->
+  <rect x="14" y="14" width="100" height="100" rx="24" fill="url(#zw-bg)"/>
+  <!-- Subtle inner border for contrast on dark and light themes -->
+  <rect x="15.5" y="15.5" width="97" height="97" rx="22.5" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="3"/>
+  <!-- Woven ZotWeave emblem: Z ribbon + intersecting thread nodes -->
+  <path d="M38 40H90L40 88H90" stroke="url(#zw-weave)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Interlacing weave arc -->
+  <path d="M36 64C48 54 80 74 92 64" stroke="#FDE047" stroke-width="5.5" stroke-linecap="round"/>
+  <!-- Four corner agent nodes (Antigravity, DeepSeek, Codex, Claude) -->
+  <circle cx="38" cy="40" r="5" fill="#FFFFFF"/>
+  <circle cx="90" cy="40" r="5" fill="#FDE047"/>
+  <circle cx="40" cy="88" r="5" fill="#FDE047"/>
+  <circle cx="90" cy="88" r="5" fill="#FFFFFF"/>
+</svg>

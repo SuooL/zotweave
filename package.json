@@ -1,0 +1,20 @@
+{
+  "name": "zotweave",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Weave your Zotero library into every AI agent — one self-built Zotero 7–10 MCP plugin with native adapters for Antigravity, DeepSeek Harness (dsh), OpenAI Codex, and Claude.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build:xpi": "node zotero-plugin/scripts/build-xpi.mjs",
+    "sync": "node scripts/sync.mjs",
+    "build": "npm run build:xpi && npm run sync",
+    "doctor": "node scripts/doctor.mjs",
+    "install:clients": "node scripts/install.mjs",
+    "test": "node --test tests/unit.test.mjs tests/bridge.test.mjs tests/dsh.test.mjs",
+    "test:live": "node --test tests/live-e2e.test.mjs"
+  }
+}

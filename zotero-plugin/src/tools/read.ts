@@ -1,0 +1,331 @@
+import type { ToolDefinition } from "../types";
+import { getItemTags, safeGetField, serializeItemDetailed } from "../utils/formatters";
+import { htmlToPlainText } from "../utils/markdown";
+import { getItemByKey, resolveLibraryID } from "./libraries";
+
+declare const Zotero: any;
+
+interface ExtractedTextResult {
+  source: string;
+  text: string;
+  pages?: string[];
+  totalPages?: number;
+}
+
+async function extractAttachmentText(att: any, maxPages?: number): Promise<ExtractedTextResult> {
+  // 1. Try Zotero's cached fulltext file first (fastest, zero PDFWorker spawn)
+  try {
+    const cacheFile = Zotero.Fulltext?.getItemCacheFile?.(att);
+    if (cacheFile && (await cacheFile.exists?.())) {
+      const cached = String((await Zotero.File.getContentsAsync(cacheFile)) || "");
+      if (cached.trim().length > 0) {
+        // Zotero cache separates pages with form-feed (\f) when indexed by pdftotext/pdfWorker.
+        const pages = cached.includes("\f") ? cached.split("\f") : undefined;
+        return {
+          source: "zotero-fulltext-cache",
+          text: cached,
+          pages,
+          totalPages: pages?.length,
+        };
+      }
+    }
+  } catch {
+    // Fall through
+  }
+
+  // 2. Try Zotero.Fulltext.getPages (Zotero 10 FTS5 page table)
+  try {
+    if (Zotero.Fulltext?.getPages) {
+      const pagesRaw = await Zotero.Fulltext.getPages(att.id);
+      if (Array.isArray(pagesRaw) && pagesRaw.length > 0) {
+        const pages = pagesRaw.map((p: any) => (typeof p === "string" ? p : String(p?.text || "")));
+        const joined = pages.join("\n\n");
+        if (joined.trim().length > 0) {
+          return {
+            source: "zotero-fulltext-pages",
+            text: joined,
+            pages,
+            totalPages: pages.length,
+          };
+        }
+      }
+    }
+  } catch {
+    // Fall through
+  }
+
+  // 3. On-demand extraction via Zotero.PDFWorker for PDFs
+  if (
+    att.attachmentContentType === "application/pdf" ||
+    /\.pdf$/i.test(String(att.attachmentFilename || ""))
+  ) {
+    try {
+      if (Zotero.PDFWorker?.getFullText) {
+        const res = await Zotero.PDFWorker.getFullText(att.id, maxPages);
+        if (typeof res === "string" && res.trim()) {
+          return { source: "pdf-worker", text: res };
+        }
+        if (res && typeof res === "object") {
+          const pages = Array.isArray(res.pages)
+            ? res.pages.map((p: any) => (typeof p === "string" ? p : String(p?.text || "")))
+            : undefined;
+          const text = typeof res.text === "string" ? res.text : pages ? pages.join("\n\n") : "";
+          if (text.trim()) {
+            return {
+              source: "pdf-worker",
+              text,
+              pages,
+              totalPages: res.totalPages || pages?.length,
+            };
+          }
+        }
+      }
+    } catch (err: any) {
+      throw new Error(`PDF text extraction failed: ${err?.message || String(err)}`);
+    }
+  }
+
+  // 4. Text / Markdown / HTML local attachment fallback
+  try {
+    const filePath = await att.getFilePathAsync?.();
+    if (filePath && /\.(txt|md|markdown|html?|json|csv|tex)$/i.test(filePath)) {
+      const raw = String((await Zotero.File.getContentsAsync(filePath)) || "");
+      const text = /\.html?$/i.test(filePath) ? htmlToPlainText(raw) : raw;
+      return { source: "local-file", text };
+    }
+  } catch {
+    // Fall through
+  }
+
+  return { source: "unavailable", text: "" };
+}
+
+export function createReadTools(): ToolDefinition[] {
+  return [
+    {
+      name: "zotweave_get_item",
+      description:
+        "Get complete bibliographic metadata, abstract, tags, collections, attachment keys (with indexing state), and child note previews for a specific Zotero item.",
+      category: "read",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+      inputSchema: {
+        type: "object",
+        properties: {
+          itemKey: { type: "string", description: "The Zotero item key." },
+          libraryID: { type: "integer", description: "Optional libraryID." },
+        },
+        required: ["itemKey"],
+        additionalProperties: false,
+      },
+      async handler(args) {
+        const item = await getItemByKey(
+          String(args.itemKey || ""),
+          args.libraryID !== undefined ? resolveLibraryID(args.libraryID) : undefined
+        );
+        return serializeItemDetailed(item);
+      },
+    },
+
+    {
+      name: "zotweave_read_content",
+      description:
+        "Read full-text content from a paper's PDF attachment, a standalone attachment, a note, or abstract. Supports page range (pageStart/pageEnd) and character paging (offset/maxChars) so long papers never overflow context.",
+      category: "read",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+      inputSchema: {
+        type: "object",
+        properties: {
+          itemKey: {
+            type: "string",
+            description: "Key of a regular item (reads best PDF attachment or notes/abstract), an attachment item, or a note item.",
+          },
+          attachmentKey: {
+            type: "string",
+            description: "Optional specific attachment key when a regular item has multiple attachments.",
+          },
+          libraryID: { type: "integer", description: "Optional libraryID." },
+          pageStart: { type: "integer", description: "Optional 1-based start page for page-level PDF reading." },
+          pageEnd: { type: "integer", description: "Optional 1-based end page (inclusive) for page-level PDF reading." },
+          offset: { type: "integer", description: "Character offset for cursor paging (default 0)." },
+          maxChars: {
+            type: "integer",
+            description: "Max characters to return in this chunk (default from plugin settings, max 80000).",
+          },
+        },
+        required: ["itemKey"],
+        additionalProperties: false,
+      },
+      async handler(args, ctx) {
+        const libArg = args.libraryID !== undefined ? resolveLibraryID(args.libraryID) : undefined;
+        const targetKey = String(args.attachmentKey || args.itemKey || "").trim();
+        const item = await getItemByKey(targetKey, libArg);
+
+        const maxChars = Math.min(
+          Math.max(Number(args.maxChars) || ctx.config.maxContentChars || 24000, 500),
+          80000
+        );
+        const offset = Math.max(Number(args.offset) || 0, 0);
+        const pageStart = typeof args.pageStart === "number" ? Math.max(1, args.pageStart) : null;
+        const pageEnd = typeof args.pageEnd === "number" ? Math.max(1, args.pageEnd) : null;
+
+        // Case A: Note item
+        if (item.isNote?.()) {
+          const full = htmlToPlainText(item.getNote?.() || "");
+          const chunk = full.slice(offset, offset + maxChars);
+          return {
+            itemKey: String(item.key),
+            itemType: "note",
+            source: "zotero-note",
+            totalChars: full.length,
+            offset,
+            returnedChars: chunk.length,
+            hasMore: offset + chunk.length < full.length,
+            nextOffset: offset + chunk.length < full.length ? offset + chunk.length : null,
+            content: chunk,
+          };
+        }
+
+        // Case B: Attachment directly, or resolve best PDF attachment on regular item
+        let attachment = item.isAttachment?.() ? item : null;
+        if (!attachment && item.isRegularItem?.()) {
+          const attIds: number[] = item.getAttachments?.() || [];
+          const atts = attIds.map((id) => Zotero.Items.get(id)).filter(Boolean);
+          attachment =
+            atts.find(
+              (a) =>
+                a.attachmentContentType === "application/pdf" ||
+                /\.pdf$/i.test(String(a.attachmentFilename || ""))
+            ) ||
+            atts[0] ||
+            null;
+        }
+
+        if (!attachment) {
+          const abstract = safeGetField(item, "abstractNote");
+          return {
+            itemKey: String(item.key),
+            title: safeGetField(item, "title"),
+            source: abstract ? "abstract-only" : "no-attachment",
+            totalChars: abstract.length,
+            offset: 0,
+            returnedChars: abstract.length,
+            hasMore: false,
+            content: abstract || "(No PDF attachment or abstract found for this item.)",
+          };
+        }
+
+        const extracted = await extractAttachmentText(attachment, pageEnd || undefined);
+        let fullText = extracted.text;
+        let selectedPageRange: string | null = null;
+
+        if (extracted.pages && extracted.pages.length > 0 && (pageStart !== null || pageEnd !== null)) {
+          const startIdx = Math.max(0, (pageStart || 1) - 1);
+          const endIdx = Math.min(extracted.pages.length, pageEnd || extracted.pages.length);
+          selectedPageRange = `${startIdx + 1}-${endIdx}`;
+          fullText = extracted.pages
+            .slice(startIdx, endIdx)
+            .map((txt, idx) => `--- Page ${startIdx + idx + 1} ---\n${txt.trim()}`)
+            .join("\n\n");
+        }
+
+        const chunk = fullText.slice(offset, offset + maxChars);
+        return {
+          itemKey: String(item.key),
+          attachmentKey: String(attachment.key),
+          filename: String(attachment.attachmentFilename || ""),
+          title: safeGetField(item, "title") || safeGetField(attachment, "title"),
+          source: extracted.source,
+          totalPages: extracted.totalPages ?? null,
+          pageRange: selectedPageRange,
+          totalChars: fullText.length,
+          offset,
+          returnedChars: chunk.length,
+          hasMore: offset + chunk.length < fullText.length,
+          nextOffset: offset + chunk.length < fullText.length ? offset + chunk.length : null,
+          content: chunk,
+        };
+      },
+    },
+
+    {
+      name: "zotweave_get_annotations",
+      description:
+        "Retrieve all PDF highlights, annotations, and user comments for a specific paper or attachment. Preserve exact wording when quoting user highlights.",
+      category: "read",
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+      inputSchema: {
+        type: "object",
+        properties: {
+          itemKey: { type: "string", description: "Regular item key or PDF attachment key." },
+          libraryID: { type: "integer", description: "Optional libraryID." },
+          color: { type: "string", description: "Optional highlight hex color filter." },
+          tag: { type: "string", description: "Optional tag filter." },
+        },
+        required: ["itemKey"],
+        additionalProperties: false,
+      },
+      async handler(args) {
+        const libArg = args.libraryID !== undefined ? resolveLibraryID(args.libraryID) : undefined;
+        const item = await getItemByKey(String(args.itemKey || ""), libArg);
+        const color = typeof args.color === "string" ? args.color.trim().toLowerCase() : "";
+        const tag = typeof args.tag === "string" ? args.tag.trim().toLowerCase() : "";
+
+        const attachments: any[] = [];
+        if (item.isAttachment?.()) {
+          attachments.push(item);
+        } else if (item.isRegularItem?.()) {
+          for (const aid of item.getAttachments?.() || []) {
+            const att = Zotero.Items.get(aid);
+            if (att) attachments.push(att);
+          }
+        }
+
+        const annotations: Array<Record<string, unknown>> = [];
+        for (const att of attachments) {
+          const anns: any[] = att.getAnnotations?.() || [];
+          for (const ann of anns) {
+            if (!ann || ann.deleted) continue;
+            const annColor = String(ann.annotationColor || "").toLowerCase();
+            const annTags = getItemTags(ann);
+            if (color && annColor !== color) continue;
+            if (tag && !annTags.some((t) => t.toLowerCase() === tag)) continue;
+            annotations.push({
+              annotationKey: String(ann.key),
+              attachmentKey: String(att.key),
+              type: String(ann.annotationType || "highlight"),
+              text: String(ann.annotationText || ""),
+              comment: String(ann.annotationComment || ""),
+              color: String(ann.annotationColor || ""),
+              pageLabel: String(ann.annotationPageLabel || ""),
+              sortIndex: String(ann.annotationSortIndex || ""),
+              tags: annTags,
+            });
+          }
+        }
+
+        annotations.sort((a, b) => String(a.sortIndex).localeCompare(String(b.sortIndex)));
+        return {
+          itemKey: String(item.key),
+          title: safeGetField(item, "title"),
+          count: annotations.length,
+          annotations,
+        };
+      },
+    },
+  ];
+}
