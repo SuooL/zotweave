@@ -13,6 +13,13 @@ const TRANSLATOR_IDS = {
 };
 
 async function runExportTranslator(items: any[], translatorID: string): Promise<string> {
+  // Ensure every item (and its child notes/fields) is fully loaded before passing to Translate.Export.
+  for (const item of items) {
+    if (typeof item.loadAllData === "function") {
+      await item.loadAllData();
+    }
+  }
+
   return new Promise<string>((resolve, reject) => {
     let settled = false;
     const finish = (err: Error | null, value?: string) => {
@@ -27,6 +34,9 @@ async function runExportTranslator(items: any[], translatorID: string): Promise<
       // Pass a shallow copy because Zotero.Translate.Export mutates the array passed to setItems().
       translator.setItems(items.slice());
       translator.setTranslator(translatorID);
+      if (typeof translator.setDisplayOptions === "function") {
+        translator.setDisplayOptions({ exportNotes: false });
+      }
       translator.setHandler("done", (obj: any, worked: boolean) => {
         if (worked) finish(null, String(obj?.string || translator.string || ""));
         else finish(new Error(`Export translator ${translatorID} returned worked=false`));

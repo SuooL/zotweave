@@ -75,10 +75,13 @@ async function extractAttachmentText(
           return { source: "pdf-worker", text: res };
         }
         if (res && typeof res === "object") {
-          const pages = Array.isArray(res.pages)
+          let pages = Array.isArray(res.pages)
             ? res.pages.map((p: any) => (typeof p === "string" ? p : String(p?.text || "")))
             : undefined;
           const text = typeof res.text === "string" ? res.text : pages ? pages.join("\n\n") : "";
+          if (!pages && text.includes("\f")) {
+            pages = text.split("\f");
+          }
           if (text.trim()) {
             return {
               source: "pdf-worker",
