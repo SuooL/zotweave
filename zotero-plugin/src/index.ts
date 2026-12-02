@@ -1,7 +1,8 @@
+import { SemanticService } from "./semantic/indexer";
 import { ZotWeaveHttpServer } from "./server/http-server";
 import { McpHttpHandler } from "./server/mcp-handler";
 import { createAllTools } from "./tools/registry";
-import type { ContentPreset, ToolDefinition, ZotWeaveConfig, ZotWeaveMode } from "./types";
+import type { ContentPreset, SemanticConfig, ToolDefinition, ZotWeaveConfig, ZotWeaveMode } from "./types";
 
 declare const Zotero: any;
 declare const Services: any;
@@ -31,6 +32,7 @@ export class ZotWeaveAddon {
   private tools: ToolDefinition[] = [];
   private mcpHandler: McpHttpHandler | null = null;
   private httpServer: ZotWeaveHttpServer | null = null;
+  private semanticService: SemanticService | null = null;
   private prefObserver: { observe: (...args: any[]) => void } | null = null;
   private prefPaneID: string | null = null;
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
@@ -156,6 +158,45 @@ export class ZotWeaveAddon {
     };
   }
 
+  public async getSemanticStatus(): Promise<Record<string, unknown>> {
+    if (!this.semanticService) {
+      return { enabled: this.getConfig().semantic.enabled, initialized: false };
+    }
+    return this.semanticService.getFullStatus();
+  }
+
+  public async testEmbeddingConnection(override?: Partial<SemanticConfig>): Promise<unknown> {
+    if (!this.semanticService) {
+      throw new Error("Semantic service is not initialized");
+    }
+    return this.semanticService.testConnection(override);
+  }
+
+  public startIndexJob(mode: "build" | "rebuild" | "retry_failed"): unknown {
+    if (!this.semanticService) throw new Error("Semantic service is not initialized");
+    return this.semanticService.startIndexJob(mode);
+  }
+
+  public pauseIndex(): unknown {
+    return this.semanticService?.pause();
+  }
+
+  public resumeIndex(): unknown {
+    return this.semanticService?.resume();
+  }
+
+  public abortIndex(): unknown {
+    return this.semanticService?.abort();
+  }
+
+  public async clearIndex(): Promise<void> {
+    await this.semanticService?.clearIndex();
+  }
+
+  public resetApiUsage(): unknown {
+    return this.semanticService?.resetUsageStats();
+  }
+
   public async startup(opts: { id: string; version: string; rootURI: string }): Promise<void> {
     this.id = opts.id || this.id;
     this.version = opts.version || this.version;
@@ -163,7 +204,14 @@ export class ZotWeaveAddon {
 
     await Zotero.initializationPromise;
 
-    this.tools = createAllTools();
+    this.semanticService = new SemanticService(() => this.getConfig().semantic);
+    try {
+      await this.semanticService.init();
+    } catch (err) {
+      Zotero.logError(err);
+    }
+
+    this.tools = createAllTools(() => this.semanticService);
     this.mcpHandler = new McpHttpHandler({
       pluginVersion: this.version,
       getConfig: () => this.getConfig(),
@@ -282,6 +330,10 @@ export class ZotWeaveAddon {
     this.httpServer?.stop();
     this.httpServer = null;
     this.mcpHandler = null;
+    if (this.semanticService) {
+      await this.semanticService.shutdown();
+      this.semanticService = null;
+    }
   }
 }
 

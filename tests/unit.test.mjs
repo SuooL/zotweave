@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { EmbeddingClient, resolveEmbeddingEndpoint } from "../zotero-plugin/src/semantic/embedding-client.ts";
+import {
+  chunkText,
+  cosineSimilarityInt8,
+  detectLang,
+  l2Normalize,
+  quantizeInt8,
+  rrfFuse,
+} from "../zotero-plugin/src/semantic/math.ts";
 import { McpHttpHandler } from "../zotero-plugin/src/server/mcp-handler.ts";
 import { resolveContentLimits } from "../zotero-plugin/src/types.ts";
 import { computeRelevanceScore, extractSnippets } from "../zotero-plugin/src/utils/formatters.ts";
@@ -298,4 +308,117 @@ test("Remote access Host/Token enforcement and content presets", async () => {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
   });
   assert.equal(okRemote.status, 200);
+});
+
+test("Int8 vector quantization preserves cosine similarity within <0.5% and chunker handles EN/ZH + RRF", () => {
+  const dims = 256;
+  const v1 = Array.from({ length: dims }, (_, i) => Math.sin(i * 0.13) + Math.cos(i * 0.07));
+  const v2 = Array.from({ length: dims }, (_, i) => Math.sin(i * 0.13 + 0.2) + Math.cos(i * 0.07));
+  const v3 = Array.from({ length: dims }, (_, i) => -v1[i]);
+
+  const u1 = l2Normalize(v1);
+  const u2 = l2Normalize(v2);
+  let exactDot = 0;
+  for (let i = 0; i < dims; i += 1) exactDot += u1[i] * u2[i];
+
+  const q2 = quantizeInt8(v2);
+  const q3 = quantizeInt8(v3);
+  assert.equal(q2.bytes.byteLength, dims);
+
+  const approxSim = cosineSimilarityInt8(u1, q2.bytes, q2.scale);
+  assert.ok(Math.abs(approxSim - exactDot) < 0.005, `Expected drift <0.005, got ${Math.abs(approxSim - exactDot)}`);
+
+  const oppSim = cosineSimilarityInt8(u1, q3.bytes, q3.scale);
+  assert.ok(oppSim < -0.99);
+
+  // Chunker + language detection
+  const zhText = "临床病理大模型在多中心队列中展现了强大的泛化能力。".repeat(30);
+  const zhChunks = chunkText(zhText, 240, 40, 10);
+  assert.ok(zhChunks.length >= 2);
+  assert.equal(detectLang(zhChunks[0]), "zh");
+  assert.equal(detectLang("Foundation models in computational pathology enable 100 clinical tasks."), "en");
+
+  // RRF fusion boosts items appearing in both semantic and lexical rankings
+  const fused = rrfFuse(["A", "B", "C"], ["C", "D", "A"]);
+  assert.equal(fused[0].itemKey, "A");
+  assert.equal(fused[1].itemKey, "C");
+});
+
+test("EmbeddingClient resolves OpenAI/Ollama/LAN endpoints, tracks usage, and handles auth errors", async () => {
+  assert.deepEqual(resolveEmbeddingEndpoint("https://api.openai.com/v1"), {
+    url: "https://api.openai.com/v1/embeddings",
+    dialect: "openai",
+  });
+  assert.deepEqual(resolveEmbeddingEndpoint("http://192.168.10.3:11434/api"), {
+    url: "http://192.168.10.3:11434/api/embed",
+    dialect: "ollama",
+  });
+  assert.deepEqual(resolveEmbeddingEndpoint("http://127.0.0.1:11434/v1/embeddings"), {
+    url: "http://127.0.0.1:11434/v1/embeddings",
+    dialect: "openai",
+  });
+
+  // Local mock embedding server
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const auth = req.headers["authorization"] || "";
+      if (auth === "Bearer bad-key") {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Invalid API key" }));
+        return;
+      }
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      const inputs = Array.isArray(body.input) ? body.input : [body.input];
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          data: inputs.map((_, idx) => ({ index: idx, embedding: [0.6, 0.8, 0.0, 0.0] })),
+          usage: { total_tokens: inputs.length * 10 },
+        })
+      );
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const port = server.address().port;
+    const baseCfg = {
+      enabled: true,
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+      apiKey: "",
+      model: "bge-m3",
+      dimensions: 0,
+      timeoutSec: 10,
+      batchSize: 8,
+      rateLimitRpm: 0,
+      rateLimitTpm: 0,
+      costPerMillionTokens: 1.0,
+      autoUpdateIndex: true,
+      chunkChars: 700,
+      chunkOverlap: 100,
+      maxChunksPerItem: 24,
+      indexDbPath: "",
+      hybridSearchDefault: true,
+    };
+
+    const client = new EmbeddingClient(() => baseCfg);
+    const okTest = await client.testConnection();
+    assert.equal(okTest.ok, true);
+    assert.equal(okTest.dimensions, 4);
+
+    const usage = client.getUsageStats();
+    assert.equal(usage.totalRequests, 1);
+    assert.equal(usage.totalTokens, 10);
+
+    const failTest = await client.testConnection({ apiKey: "bad-key" });
+    assert.equal(failTest.ok, false);
+    assert.equal(failTest.errorKind, "auth");
+
+    const reset = client.resetUsageStats();
+    assert.equal(reset.totalTokens, 0);
+  } finally {
+    server.close();
+  }
 });
