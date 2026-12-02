@@ -4,10 +4,7 @@ import { DEFAULT_ZOTWEAVE_URL, ZotWeaveClient } from "./client.mjs";
 
 export const name = "dsh-zotweave";
 
-export const inject = {
-  required: ["tools"],
-  optional: ["systemPrompt"],
-};
+export const inject = ["tools", "systemPrompt"];
 
 export const Config = Schema.object({
   endpoint: Schema.string()
