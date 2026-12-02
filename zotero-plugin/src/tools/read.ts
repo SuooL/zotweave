@@ -12,21 +12,30 @@ interface ExtractedTextResult {
   totalPages?: number;
 }
 
-async function extractAttachmentText(att: any, maxPages?: number): Promise<ExtractedTextResult> {
+async function extractAttachmentText(
+  att: any,
+  opts: { maxPages?: number; preferPages?: boolean } = {}
+): Promise<ExtractedTextResult> {
+  const { maxPages, preferPages = false } = opts;
+  let cachedFallback: ExtractedTextResult | null = null;
+
   // 1. Try Zotero's cached fulltext file first (fastest, zero PDFWorker spawn)
   try {
     const cacheFile = Zotero.Fulltext?.getItemCacheFile?.(att);
     if (cacheFile && (await cacheFile.exists?.())) {
       const cached = String((await Zotero.File.getContentsAsync(cacheFile)) || "");
       if (cached.trim().length > 0) {
-        // Zotero cache separates pages with form-feed (\f) when indexed by pdftotext/pdfWorker.
         const pages = cached.includes("\f") ? cached.split("\f") : undefined;
-        return {
+        const result: ExtractedTextResult = {
           source: "zotero-fulltext-cache",
           text: cached,
           pages,
           totalPages: pages?.length,
         };
+        if (!preferPages || pages) {
+          return result;
+        }
+        cachedFallback = result;
       }
     }
   } catch {
@@ -81,9 +90,12 @@ async function extractAttachmentText(att: any, maxPages?: number): Promise<Extra
         }
       }
     } catch (err: any) {
+      if (cachedFallback) return cachedFallback;
       throw new Error(`PDF text extraction failed: ${err?.message || String(err)}`);
     }
   }
+
+  if (cachedFallback) return cachedFallback;
 
   // 4. Text / Markdown / HTML local attachment fallback
   try {
@@ -224,7 +236,10 @@ export function createReadTools(): ToolDefinition[] {
           };
         }
 
-        const extracted = await extractAttachmentText(attachment, pageEnd || undefined);
+        const extracted = await extractAttachmentText(attachment, {
+          maxPages: pageEnd || undefined,
+          preferPages: pageStart !== null || pageEnd !== null,
+        });
         let fullText = extracted.text;
         let selectedPageRange: string | null = null;
 

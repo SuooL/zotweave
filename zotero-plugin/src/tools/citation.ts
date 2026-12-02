@@ -4,15 +4,15 @@ import { getItemByKey, resolveLibraryID } from "./libraries";
 declare const Zotero: any;
 
 const TRANSLATOR_IDS = {
-  betterBibTeX: "f895aa0d-f28e-47fe-b247-2eaaa4c68f8c",
-  betterBibLaTeX: "b6e39b57-8942-4d11-8259-342c46ce395f",
+  betterBibTeX: "ca65189f-8815-4afe-8c8b-8c7c15f0edca",
+  betterBibLaTeX: "f895aa0d-f28e-47fe-b247-2ea77c6ed583",
   betterCSLJSON: "f4b52ab0-f878-4556-85a0-c7aeedd09dfc",
   nativeBibTeX: "9cb70025-a888-4a29-a210-93ec52da40d4",
   nativeBibLaTeX: "b6e39b57-8942-4d11-8259-342c46ce395f",
   nativeCSLJSON: "bc03b4fe-436d-4a1f-ba59-de4d2d7a63f7",
 };
 
-async function runExportTranslator(items: any[], libraryID: number, translatorID: string): Promise<string> {
+async function runExportTranslator(items: any[], translatorID: string): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     let settled = false;
     const finish = (err: Error | null, value?: string) => {
@@ -24,15 +24,19 @@ async function runExportTranslator(items: any[], libraryID: number, translatorID
 
     try {
       const translator = new Zotero.Translate.Export();
-      translator.setLibraryID(libraryID);
-      translator.setItems(items);
+      // Pass a shallow copy because Zotero.Translate.Export mutates the array passed to setItems().
+      translator.setItems(items.slice());
       translator.setTranslator(translatorID);
       translator.setHandler("done", (obj: any, worked: boolean) => {
         if (worked) finish(null, String(obj?.string || translator.string || ""));
         else finish(new Error(`Export translator ${translatorID} returned worked=false`));
       });
-      translator.setHandler("error", (err: any) => {
-        finish(new Error(err?.message || String(err || "Export translator error")));
+      translator.setHandler("error", (_obj: any, err: any) => {
+        const msg =
+          typeof err === "string"
+            ? err
+            : err?.message || (err ? JSON.stringify(err) : "Export translator error");
+        finish(new Error(msg));
       });
       const maybePromise = translator.translate();
       if (maybePromise && typeof maybePromise.catch === "function") {
@@ -143,7 +147,6 @@ export function createCitationTools(): ToolDefinition[] {
           items.push(await getItemByKey(String(key), libArg));
         }
 
-        const libraryID = items[0].libraryID || resolveLibraryID(args.libraryID);
         const format = String(args.format || "bibtex").toLowerCase();
         const bbtInstalled = Boolean(Zotero.BetterBibTeX);
 
@@ -168,30 +171,40 @@ export function createCitationTools(): ToolDefinition[] {
         if (format === "bibtex") {
           try {
             if (bbtInstalled) {
-              output = await runExportTranslator(items, libraryID, TRANSLATOR_IDS.betterBibTeX);
+              output = await runExportTranslator(items, TRANSLATOR_IDS.betterBibTeX);
               engine = "better-bibtex";
             }
           } catch {
             output = "";
           }
           if (!output) {
-            output = await runExportTranslator(items, libraryID, TRANSLATOR_IDS.nativeBibTeX);
+            output = await runExportTranslator(items, TRANSLATOR_IDS.nativeBibTeX);
             engine = "zotero-native";
           }
         } else if (format === "biblatex") {
-          output = await runExportTranslator(items, libraryID, TRANSLATOR_IDS.betterBibLaTeX);
-          engine = bbtInstalled ? "better-biblatex" : "zotero-native";
+          try {
+            if (bbtInstalled) {
+              output = await runExportTranslator(items, TRANSLATOR_IDS.betterBibLaTeX);
+              engine = "better-biblatex";
+            }
+          } catch {
+            output = "";
+          }
+          if (!output) {
+            output = await runExportTranslator(items, TRANSLATOR_IDS.nativeBibLaTeX);
+            engine = "zotero-native";
+          }
         } else if (format === "csljson") {
           try {
             if (bbtInstalled) {
-              output = await runExportTranslator(items, libraryID, TRANSLATOR_IDS.betterCSLJSON);
+              output = await runExportTranslator(items, TRANSLATOR_IDS.betterCSLJSON);
               engine = "better-csljson";
             }
           } catch {
             output = "";
           }
           if (!output) {
-            output = await runExportTranslator(items, libraryID, TRANSLATOR_IDS.nativeCSLJSON);
+            output = await runExportTranslator(items, TRANSLATOR_IDS.nativeCSLJSON);
             engine = "zotero-native";
           }
         } else {

@@ -298,9 +298,9 @@ export async function serializeItemDetailed(item: any): Promise<Record<string, u
 
   if (item.isRegularItem?.()) {
     const attIds: number[] = item.getAttachments?.() || [];
-    for (const attId of attIds) {
-      const att = Z?.Items?.get?.(attId);
-      if (!att) continue;
+    const loadedAtts: any[] = attIds.length ? (await Z?.Items?.getAsync?.(attIds)) || [] : [];
+    for (const att of loadedAtts) {
+      if (!att || att.deleted) continue;
       let filePath: string | null = null;
       try {
         filePath = (await att.getFilePathAsync?.()) || null;
@@ -325,9 +325,9 @@ export async function serializeItemDetailed(item: any): Promise<Record<string, u
     }
 
     const noteIds: number[] = item.getNotes?.() || [];
-    for (const noteId of noteIds) {
-      const note = Z?.Items?.get?.(noteId);
-      if (!note) continue;
+    const loadedNotes: any[] = noteIds.length ? (await Z?.Items?.getAsync?.(noteIds)) || [] : [];
+    for (const note of loadedNotes) {
+      if (!note || note.deleted) continue;
       const plain = htmlToPlainText(note.getNote?.() || "");
       notes.push({
         itemKey: String(note.key),
