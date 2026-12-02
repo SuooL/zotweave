@@ -127,65 +127,80 @@ export function createSearchTools(): ToolDefinition[] {
         }
 
         const rawItems: any[] = await Zotero.Items.getAsync(itemIDs);
-        let scored = rawItems
-          .filter((item) => item && !item.deleted)
-          .map((item) => {
-            const compact = serializeItemCompact(item);
-            const yrNum = compact.year ? parseInt(compact.year, 10) : null;
-            return {
-              item,
-              compact,
-              yrNum,
-              score: query
-                ? computeRelevanceScore(
-                    {
-                      title: compact.title,
-                      creators: getItemCreators(item),
-                      abstract: safeGetField(item, "abstractNote"),
-                      tags: getItemTags(item),
-                      doi: compact.doi,
-                      year: compact.year,
-                      publication: compact.publication,
-                    },
-                    query
-                  )
-                : 1,
-            };
+
+        // Score & filter using lightweight field reads FIRST; only run full serializeItemCompact()
+        // on the final sliced page (avoids O(N) attachment/note/collection/BBT lookups on discarded items).
+        const candidates: Array<{
+          item: any;
+          title: string;
+          dateAdded: string;
+          yrNum: number | null;
+          score: number;
+        }> = [];
+
+        for (const item of rawItems) {
+          if (!item || item.deleted) continue;
+          const dateStr = safeGetField(item, "date");
+          const yrStr = extractYear(dateStr);
+          const yrNum = yrStr ? parseInt(yrStr, 10) : null;
+          if (yearFrom !== null && (yrNum === null || yrNum < yearFrom)) continue;
+          if (yearTo !== null && (yrNum === null || yrNum > yearTo)) continue;
+
+          const title = safeGetField(item, "title");
+          let score = 1;
+          if (query) {
+            score = computeRelevanceScore(
+              {
+                title,
+                creators: getItemCreators(item),
+                abstract: safeGetField(item, "abstractNote"),
+                tags: getItemTags(item),
+                doi: safeGetField(item, "DOI"),
+                year: yrStr,
+                publication:
+                  safeGetField(item, "publicationTitle") ||
+                  safeGetField(item, "proceedingsTitle") ||
+                  safeGetField(item, "bookTitle"),
+              },
+              query
+            );
+          }
+
+          candidates.push({
+            item,
+            title,
+            dateAdded: String(item.dateAdded || ""),
+            yrNum,
+            score,
           });
-
-        if (yearFrom !== null) {
-          scored = scored.filter((x) => x.yrNum !== null && x.yrNum >= yearFrom);
-        }
-        if (yearTo !== null) {
-          scored = scored.filter((x) => x.yrNum !== null && x.yrNum <= yearTo);
         }
 
-        scored.sort((a, b) => {
+        candidates.sort((a, b) => {
           if (sortBy === "relevance") {
             if (b.score !== a.score) return b.score - a.score;
-            return String(b.compact.dateAdded).localeCompare(String(a.compact.dateAdded));
+            return b.dateAdded.localeCompare(a.dateAdded);
           }
           if (sortBy === "year") {
             return (b.yrNum || 0) - (a.yrNum || 0);
           }
           if (sortBy === "title") {
-            return a.compact.title.localeCompare(b.compact.title);
+            return a.title.localeCompare(b.title);
           }
-          return String(b.compact.dateAdded).localeCompare(String(a.compact.dateAdded));
+          return b.dateAdded.localeCompare(a.dateAdded);
         });
 
-        const page = scored.slice(offset, offset + limit).map((x) => ({
-          ...x.compact,
+        const page = candidates.slice(offset, offset + limit).map((x) => ({
+          ...serializeItemCompact(x.item),
           relevanceScore: query ? x.score : undefined,
         }));
 
         return {
           libraryID,
           query: query || null,
-          total: scored.length,
+          total: candidates.length,
           offset,
           limit,
-          hasMore: offset + page.length < scored.length,
+          hasMore: offset + page.length < candidates.length,
           items: page,
         };
       },
@@ -261,43 +276,59 @@ export function createSearchTools(): ToolDefinition[] {
 
         const matchedItems: any[] = await Zotero.Items.getAsync(matchedIds.slice(0, limit * 4));
         const seenParents = new Set<number>();
-        const results: Array<Record<string, unknown>> = [];
+        const selectedPairs: Array<{ item: any; parent: any }> = [];
 
+        // Batch-fetch missing parent regular items in one async call instead of sequential awaits
+        const neededParentIds = new Set<number>();
         for (const item of matchedItems) {
           if (!item || item.deleted) continue;
           const parentId = item.parentItemID || item.id;
           if (allowedParentIds && !allowedParentIds.has(parentId)) continue;
           if (seenParents.has(parentId)) continue;
-
-          const parent = item.parentItemID ? await Zotero.Items.getAsync(item.parentItemID) : item;
-          if (!parent || parent.deleted) continue;
-
-          let text = "";
-          if (item.isAttachment?.()) {
-            text = await readAttachmentCachedText(item);
-          } else if (item.isNote?.()) {
-            text = htmlToPlainText(item.getNote?.() || "");
-          } else if (parent.isRegularItem?.()) {
-            const attIds: number[] = parent.getAttachments?.() || [];
-            for (const aid of attIds) {
-              const att = Zotero.Items.get(aid);
-              if (att?.attachmentContentType === "application/pdf") {
-                text = await readAttachmentCachedText(att);
-                if (text) break;
-              }
-            }
-          }
-
-          const snippets = extractSnippets(text, query, maxSnippets, 160);
           seenParents.add(parentId);
-          results.push({
-            ...serializeItemCompact(parent),
-            matchedAttachmentKey: item.isAttachment?.() ? String(item.key) : null,
-            snippets,
-          });
-
-          if (results.length >= limit) break;
+          if (item.parentItemID) neededParentIds.add(item.parentItemID);
+          selectedPairs.push({ item, parent: item.parentItemID ? null : item });
+          if (selectedPairs.length >= limit) break;
         }
+
+        const parentMap = new Map<number, any>();
+        if (neededParentIds.size > 0) {
+          const loadedParents: any[] = (await Zotero.Items.getAsync(Array.from(neededParentIds))) || [];
+          for (const p of loadedParents) {
+            if (p && !p.deleted) parentMap.set(p.id, p);
+          }
+        }
+
+        const resolvedPairs = selectedPairs
+          .map((pair) => ({
+            item: pair.item,
+            parent: pair.parent || parentMap.get(pair.item.parentItemID) || null,
+          }))
+          .filter((pair) => pair.parent && !pair.parent.deleted);
+
+        // Read cached full-text files concurrently for all top-K matches
+        const results = await Promise.all(
+          resolvedPairs.map(async ({ item, parent }) => {
+            let text = "";
+            if (item.isAttachment?.()) {
+              text = await readAttachmentCachedText(item);
+            } else if (item.isNote?.()) {
+              text = htmlToPlainText(item.getNote?.() || "");
+            } else if (parent.isRegularItem?.()) {
+              const attIds: number[] = parent.getAttachments?.() || [];
+              const atts: any[] = attIds.length ? (await Zotero.Items.getAsync(attIds)) || [] : [];
+              const pdfAtt = atts.find((a) => a && !a.deleted && a.attachmentContentType === "application/pdf");
+              if (pdfAtt) text = await readAttachmentCachedText(pdfAtt);
+            }
+
+            const snippets = extractSnippets(text, query, maxSnippets, 160);
+            return {
+              ...serializeItemCompact(parent),
+              matchedAttachmentKey: item.isAttachment?.() ? String(item.key) : null,
+              snippets,
+            };
+          })
+        );
 
         return {
           libraryID,

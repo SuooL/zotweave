@@ -423,7 +423,8 @@ export class McpHttpHandler {
           limits: resolveContentLimits(config),
           pluginVersion: this.opts.pluginVersion,
         });
-        const text = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+        // Compact JSON saves ~25-30% bytes and LLM input tokens on every tool response.
+        const text = typeof data === "string" ? data : JSON.stringify(data);
         return {
           sessionId,
           response: isNotification

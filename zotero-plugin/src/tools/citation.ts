@@ -82,33 +82,26 @@ async function formatWithCSL(
     throw new Error(`Citation style not found: '${defaultStyle}'`);
   }
 
-  const citeproc = style.getCiteProc(locale, "text");
-  try {
-    const ids = items.map((it) => it.id);
-    citeproc.updateItems(ids);
-    let output = "";
-    if (mode === "citation") {
-      const citation = {
-        citationItems: ids.map((id) => ({ id })),
-        properties: { noteIndex: 0 },
-      };
-      output = citeproc.previewCitationCluster(citation, [], [], "text");
-    } else {
-      const bib = citeproc.makeBibliography();
-      output = Array.isArray(bib) && Array.isArray(bib[1]) ? bib[1].map((s: string) => s.trim()).join("\n") : "";
-    }
-    return {
-      styleID: String(style.styleID),
-      styleTitle: String(style.title || style.styleID),
-      output,
+  // Reuse Zotero's built-in cached citeproc engine (same pattern as Zotero.QuickCopy) for lower latency.
+  const citeproc = style.getCiteProc(locale, "text", { cache: true });
+  const ids = items.map((it) => it.id);
+  citeproc.updateItems(ids);
+  let output = "";
+  if (mode === "citation") {
+    const citation = {
+      citationItems: ids.map((id) => ({ id })),
+      properties: { noteIndex: 0 },
     };
-  } finally {
-    try {
-      citeproc.free?.();
-    } catch {
-      // Ignore cleanup error
-    }
+    output = citeproc.previewCitationCluster(citation, [], [], "text");
+  } else {
+    const bib = citeproc.makeBibliography();
+    output = Array.isArray(bib) && Array.isArray(bib[1]) ? bib[1].map((s: string) => s.trim()).join("\n") : "";
   }
+  return {
+    styleID: String(style.styleID),
+    styleTitle: String(style.title || style.styleID),
+    output,
+  };
 }
 
 export function createCitationTools(): ToolDefinition[] {
