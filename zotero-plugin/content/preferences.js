@@ -1,7 +1,6 @@
 /* global Zotero, document, window, Components */
 
 (function () {
-  let activeTab = "server";
   let activeClient = "antigravity";
   let lang = typeof Zotero !== "undefined" && String(Zotero.locale || "").toLowerCase().startsWith("zh") ? "zh" : "en";
   let pollTimer = null;
@@ -13,84 +12,102 @@
     complete: { maxContentChars: 60000, defaultSearchLimit: 30, maxAttachments: 50, maxNotes: 50, maxAnnotations: 200 },
   };
 
+  const CLIENT_CAPTIONS = {
+    antigravity: "~/.gemini/config/plugins/zotweave/mcp_config.json",
+    dsh: "~/.dsh/profiles/<headless|desktop|web>/cordis.patch.yml",
+    codex: "~/.codex/config.toml",
+    claude: "Claude Code CLI",
+    remote: "Remote Streamable HTTP / SSH Bridge",
+  };
+
   const I18N = {
     en: {
-      subtitle: "Unified Zotero MCP Server · Antigravity / DeepSeek Harness / Codex / Claude",
-      tabServer: "Server & Remote",
-      tabContent: "Content Presets",
-      tabSemantic: "Semantic & API",
-      tabIndex: "Index & Stats",
-      tabClients: "Client Config",
+      subtitle: "Unified Zotero MCP · Antigravity / DeepSeek Harness / Codex / Claude",
+      tabServer: "Server",
+      tabContent: "Content",
+      tabSemantic: "Semantic",
+      tabIndex: "Index",
+      tabClients: "Clients",
       secServer: "MCP Server",
       lblEnabled: "Enable Streamable HTTP MCP server",
-      subEnabled: "Expose local Zotero search, read, citation, semantic, and write tools",
-      lblPort: "Port (1024–65535)",
+      subEnabled: "Expose 23 search, FTS5, paged PDF, semantic, citation, and write tools",
+      lblPort: "Port",
+      subPort: "Range 1024–65535 (default 23121)",
       btnRestart: "Apply & Restart",
-      lblAllowRemote: "Allow remote access (listen on 0.0.0.0)",
-      subAllowRemote: "Enable when connecting from LAN, SSH devboxes, or containers",
-      warnRemote: "Warning: Remote access binds 0.0.0.0. Configure a Bearer token below before exposing ZotWeave on a network.",
-      lblRequireRemoteAuth: "Require Bearer token for non-localhost requests",
+      lblAllowRemote: "Allow remote access (0.0.0.0)",
+      subAllowRemote: "Connect from LAN machines, SSH devboxes, or Docker containers",
+      warnRemote: "Warning: Remote access binds 0.0.0.0. Set a Bearer token below before exposing ZotWeave on a network.",
+      lblRequireRemoteAuth: "Require Bearer token for remote requests",
+      subRequireRemoteAuth: "Recommended: rejects unauthenticated non-localhost traffic with HTTP 401",
       secSecurity: "Permissions & Authentication",
       lblMode: "Access Mode",
-      optReadWrite: "Read & Write (Full capabilities)",
-      optReadOnly: "Read-Only (Block all writes)",
-      lblAllowTrash: "Allow moving items to Zotero Trash",
-      subAllowTrash: "Disabled by default; permanent deletion is never supported",
+      subMode: "Read-only mode blocks all create/update/note/tag/collection mutations",
+      optReadWrite: "Read & Write",
+      optReadOnly: "Read-Only",
+      lblAllowTrash: "Allow moving items to Trash",
+      subAllowTrash: "Disabled by default; permanent hard deletion is never supported",
       lblToken: "Bearer Token",
+      subToken: "Optional on localhost; strongly recommended for remote access",
       btnGenToken: "Generate",
       btnClear: "Clear",
-      secContent: "Content & Token Budget",
-      lblPreset: "Content Mode",
-      subPreset: "Default budgets (explicit per-call tool arguments still override)",
-      optMinimal: "Minimal (1.5K chars)",
-      optPreview: "Preview (4K chars)",
-      optStandard: "Standard (12K chars)",
-      optComplete: "Complete (60K chars)",
-      optCustom: "Custom",
+      secContent: "Content & Token Budget Preset",
+      presetMinName: "Minimal",
+      presetPreName: "Preview",
+      presetStdName: "Standard",
+      presetComName: "Complete",
+      presetCusName: "Custom",
+      presetCusMeta: "Manual",
       lblMaxChars: "Max content characters per read",
       lblSearchLimit: "Default search result limit",
       lblMaxAtts: "Max attachments returned per item",
       lblMaxNotes: "Max child notes returned per item",
       lblMaxAnns: "Max annotations returned per query",
-      secFormatting: "Formatting Options",
-      lblIncMeta: "Include detailed bibliographic metadata block",
-      lblIncSnap: "Allow falling back to HTML webpage snapshots",
-      lblCompress: "Compress redundant whitespace to save tokens",
-      secSemantic: "Semantic Search & Universal Embedding Endpoint",
+      secFormatting: "Formatting & Compression",
+      lblIncMeta: "Include detailed bibliographic metadata",
+      subIncMeta: "Return abstract, DOI, venue, volume, pages, and extra fields",
+      lblIncSnap: "Allow HTML webpage snapshot fallback",
+      subIncSnap: "When no PDF exists, read saved HTML snapshots",
+      lblCompress: "Compress whitespace to save tokens",
+      subCompress: "Collapse extra spaces and blank lines in extracted PDF text",
+      secSemantic: "Semantic Search & Universal Embedding URL",
       lblSemEnabled: "Enable semantic search",
-      subSemEnabled: "Works with any OpenAI-compatible (/v1) or Ollama (/api) local/LAN/cloud URL",
-      lblSemHybrid: "Enable Hybrid RRF (fuse semantic + Zotero FTS5) by default",
+      subSemEnabled: "Works with any local Ollama, LAN vLLM/Xinference, or cloud OpenAI-compatible URL",
+      lblSemHybrid: "Default Hybrid RRF (Semantic + FTS5)",
+      subSemHybrid: "Combines concept similarity with exact keyword/term hits",
       lblEmbUrl: "API Base URL",
-      lblEmbKey: "API Key (blank for local/LAN)",
+      lblEmbKey: "API Key (optional for local/LAN)",
+      btnShow: "Show",
+      btnHide: "Hide",
       lblEmbModel: "Embedding Model",
-      lblEmbDims: "Dimensions (0 = Auto-detect)",
+      lblEmbDims: "Dimensions",
+      subEmbDims: "Set 0 to auto-detect from API response",
       btnTestEmb: "Test Connection",
-      secRateChunk: "Rate Limit, Cost & Chunking",
+      secRateChunk: "Rate Limit, Cost & Local Storage",
       lblEmbTimeout: "API Timeout (5–600 sec)",
-      lblRpm: "Max Requests/min (RPM, 0 = unlimited)",
-      lblTpm: "Max Tokens/min (TPM, 0 = unlimited)",
+      lblRpmTpm: "Rate Limits: RPM / TPM (0 = unlimited)",
       lblCost: "Estimated Cost ($ / 1M tokens)",
       lblChunk: "Chunk chars / Max chunks per paper",
-      lblDbPath: "Index DB Path (blank = local Profile dir)",
-      secIndexStats: "Vector Index Status (Int8 Quantized)",
+      lblDbPath: "Index SQLite Path",
+      subDbPath: "Blank = local non-cloud Zotero Profile dir (prevents OneDrive lockups)",
+      secIndexStats: "Int8 Local Vector Index",
       statItems: "Indexed Items",
       statVectors: "Int8 Vectors",
       statDbSize: "Local DB Size",
       statState: "Task Status",
       warnMismatch: "Configured model or dimensions differ from stored index. Rebuild to apply the new model.",
-      secIndexCtrl: "Index Controls",
-      lblAutoIndex: "Auto-update vectors when items are added or modified",
+      lblAutoIndex: "Auto-update index on item changes",
+      subAutoIndex: "Incrementally embeds added or modified items in background (3s debounce)",
       btnBuild: "Build Incremental",
       btnRebuild: "Rebuild All",
       btnRetry: "Retry Failed",
       btnPause: "Pause",
       btnResume: "Resume",
       btnAbort: "Abort",
-      btnClearIdx: "Clear Index",
+      btnClearIdx: "Clear",
       btnRefresh: "Refresh",
       secUsage: "Embedding API Usage",
-      btnResetUsage: "Reset Usage Stats",
-      secClients: "Client Snippets (Synced with Current Port / Remote / Token)",
+      btnResetUsage: "Reset",
+      secClients: "Ready-to-Use Client Configurations",
       tabRemoteHttp: "Remote HTTP",
       btnCopy: "Copy",
       copied: "Copied!",
@@ -98,80 +115,90 @@
     zh: {
       subtitle: "统一 Zotero MCP 服务 · 兼容 Antigravity / DeepSeek Harness / Codex / Claude",
       tabServer: "服务器与远程",
-      tabContent: "内容与预设",
+      tabContent: "内容预设",
       tabSemantic: "语义与 API",
       tabIndex: "索引与统计",
       tabClients: "四端配置",
       secServer: "MCP 服务器",
-      lblEnabled: "启用本地 Streamable HTTP MCP 服务",
-      subEnabled: "向 AI 客户端开放文献检索、分页深读、引用、语义搜索与安全写入",
-      lblPort: "监听端口（1024–65535）",
+      lblEnabled: "启用 Streamable HTTP MCP 服务",
+      subEnabled: "向 AI 客户端提供 23 个检索、FTS5、分页读 PDF、语义搜索与安全写入工具",
+      lblPort: "监听端口",
+      subPort: "范围 1024–65535（默认 23121）",
       btnRestart: "应用并重启",
       lblAllowRemote: "允许远程访问（监听 0.0.0.0）",
       subAllowRemote: "供局域网设备、远程 SSH 开发机或容器内 Agent 连接",
-      warnRemote: "安全提示：已开启 0.0.0.0 远程监听，请务必在下方设置 Bearer Token 后再接入网络。",
+      warnRemote: "安全提示：远程访问会监听 0.0.0.0，请务必先在下方配置 Bearer Token。",
       lblRequireRemoteAuth: "远程非本机请求必须携带 Bearer Token",
+      subRequireRemoteAuth: "强烈推荐：未鉴权的非本机流量将返回 HTTP 401",
       secSecurity: "权限与安全鉴权",
       lblMode: "访问权限模式",
-      optReadWrite: "读写模式（完整能力）",
-      optReadOnly: "只读模式（拦截全部写操作）",
-      lblAllowTrash: "允许将条目移入 Zotero 回收站",
+      subMode: "只读模式将拦截全部新建、修改、笔记、标签与合集写操作",
+      optReadWrite: "读写模式",
+      optReadOnly: "只读模式",
+      lblAllowTrash: "允许将条目移入回收站",
       subAllowTrash: "默认关闭；任何情况下均不支持永久硬删除",
       lblToken: "Bearer Token 密钥",
+      subToken: "本机可选；开启远程访问后强烈建议配置",
       btnGenToken: "随机生成",
       btnClear: "清空",
       secContent: "内容与 Token 预算预设",
-      lblPreset: "内容模式",
-      subPreset: "作为全局默认上限（AI 单次调用显式传参时仍以当次参数为准）",
-      optMinimal: "极简（1.5K 字符）",
-      optPreview: "预览（4K 字符）",
-      optStandard: "标准（12K 字符）",
-      optComplete: "完整（60K 字符）",
-      optCustom: "自定义",
+      presetMinName: "极简",
+      presetPreName: "预览",
+      presetStdName: "标准",
+      presetComName: "完整",
+      presetCusName: "自定义",
+      presetCusMeta: "手动调节",
       lblMaxChars: "单次正文读取上限（字符）",
       lblSearchLimit: "默认检索返回条数",
       lblMaxAtts: "单条目最大返回附件数",
       lblMaxNotes: "单条目最大返回子笔记数",
-      lblMaxAnns: "单次最大返回高亮批注数",
-      secFormatting: "格式化选项",
-      lblIncMeta: "详情中返回完整书目元数据字段",
+      lblMaxAnns: "单次最大返回批注数",
+      secFormatting: "格式化与压缩",
+      lblIncMeta: "详情中包含完整书目元数据",
+      subIncMeta: "返回摘要、DOI、期刊、卷期页码与 Extra 字段",
       lblIncSnap: "无 PDF 时允许回退读取 HTML 网页快照",
-      lblCompress: "压缩冗余空白字符以节省上下文 Token",
-      secSemantic: "语义搜索与通用 Embedding 接口",
+      subIncSnap: "条目不含 PDF 附件时自动读取网页快照正文",
+      lblCompress: "压缩冗余空白字符以节省 Token",
+      subCompress: "自动折叠 PDF 提取文本中的多余空格与连续空行",
+      secSemantic: "语义搜索与通用 Embedding URL",
       lblSemEnabled: "启用语义搜索",
       subSemEnabled: "通用 URL 配置：兼容本机 Ollama、内网服务与 OpenAI/SiliconFlow 等任意接口",
-      lblSemHybrid: "默认开启混合检索（RRF 融合语义向量 + Zotero FTS5）",
-      lblEmbUrl: "Embedding API Base URL",
+      lblSemHybrid: "默认开启混合检索（语义 + FTS5 RRF）",
+      subSemHybrid: "融合跨语言语义召回与专有名词精准命中",
+      lblEmbUrl: "API Base URL",
       lblEmbKey: "API 密钥（本机/内网无鉴权可留空）",
-      lblEmbModel: "Embedding 模型名称",
-      lblEmbDims: "向量维度（0 = 自动检测）",
+      btnShow: "显示",
+      btnHide: "隐藏",
+      lblEmbModel: "Embedding 模型",
+      lblEmbDims: "向量维度",
+      subEmbDims: "填 0 自动从 API 响应检测维度",
       btnTestEmb: "测试连接",
-      secRateChunk: "速率限制、费用与切片存储",
-      lblEmbTimeout: "API 请求超时（5–600 秒）",
-      lblRpm: "每分钟最大请求数（RPM，0 = 不限）",
-      lblTpm: "每分钟最大令牌数（TPM，0 = 不限）",
+      secRateChunk: "限速、费率与本地存储",
+      lblEmbTimeout: "API 超时（5–600 秒）",
+      lblRpmTpm: "速率限制：RPM / TPM（0 = 不限）",
       lblCost: "估算费率（美元 / 1M 令牌）",
-      lblChunk: "切片长度（字符）/ 单篇最大切片数",
-      lblDbPath: "索引库路径（留空 = 本机 Profile 非云盘目录）",
-      secIndexStats: "向量索引状态（Int8 标量量化）",
+      lblChunk: "分块长度（字符）/ 单篇最大块数",
+      lblDbPath: "索引库路径",
+      subDbPath: "留空 = 本机非云盘 Zotero Profile 目录（彻底避免 OneDrive 锁库）",
+      secIndexStats: "本地 Int8 向量索引",
       statItems: "已索引文献",
       statVectors: "Int8 向量数",
       statDbSize: "本地库体积",
       statState: "任务状态",
-      warnMismatch: "当前配置的模型或维度与已有索引不一致，请点击「重建全部」应用新配置。",
-      secIndexCtrl: "索引任务控制",
-      lblAutoIndex: "文献新增或修改时后台自动增量更新向量",
+      warnMismatch: "当前模型或维度与已有索引不一致，请点击「重建全部」应用新配置。",
+      lblAutoIndex: "文献变更时后台自动增量更新",
+      subAutoIndex: "新增或修改条目后 3 秒防抖自动更新向量",
       btnBuild: "构建增量索引",
       btnRebuild: "重建全部",
-      btnRetry: "重试失败条目",
+      btnRetry: "重试失败",
       btnPause: "暂停",
       btnResume: "继续",
       btnAbort: "中止",
-      btnClearIdx: "清空索引",
+      btnClearIdx: "清空",
       btnRefresh: "刷新",
       secUsage: "Embedding API 用量统计",
-      btnResetUsage: "重置统计",
-      secClients: "客户端配置代码（自动同步当前端口 / 远程 / Token）",
+      btnResetUsage: "重置",
+      secClients: "开箱即用客户端配置（实时同步端口 / 远程 / Token）",
       tabRemoteHttp: "远程 HTTP",
       btnCopy: "复制",
       copied: "已复制！",
@@ -188,10 +215,11 @@
       const k = el.getAttribute("data-i18n");
       if (k && dict[k]) el.textContent = dict[k];
     });
+    const langBtn = byId("zw-lang-toggle");
+    if (langBtn) langBtn.textContent = lang === "zh" ? "EN" : "中文";
   }
 
   function setActiveTab(tab) {
-    activeTab = tab;
     document.querySelectorAll(".zw-nav-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-tab") === tab);
     });
@@ -206,17 +234,16 @@
   function buildSnippet(client, cfg) {
     const host = client === "remote" || cfg.allowRemote ? "<YOUR-ZOTERO-HOST-IP>" : "127.0.0.1";
     const localUrl = `http://127.0.0.1:${cfg.port}/mcp`;
-    const url = client === "remote" ? `http://${host}:${cfg.port}/mcp` : localUrl;
     const token = (cfg.authToken || "").trim();
 
     if (client === "antigravity") {
-      const server = { url };
-      return JSON.stringify({ mcpServers: { zotweave: server } }, null, 2) +
-        (token ? `\n\n// Note: With Bearer token enabled, use ZotWeave's Stdio bridge with ZOTWEAVE_TOKEN=${token}` : "");
+      const base = JSON.stringify({ mcpServers: { zotweave: { url: localUrl } } }, null, 2);
+      return token
+        ? `${base}\n\n# With Bearer token enabled, prefer the ZotWeave Stdio bridge:\n# ZOTWEAVE_URL=${localUrl}  ZOTWEAVE_TOKEN=${token}`
+        : base;
     }
     if (client === "dsh") {
       const lines = [
-        "# ~/.dsh/profiles/<headless|desktop|web>/cordis.patch.yml",
         "- insert:",
         "    - id: zotweave",
         '      name: "dsh-zotweave"',
@@ -233,34 +260,34 @@
     }
     if (client === "codex") {
       const lines = [
-        "# ~/.codex/config.toml",
         "[mcp_servers.zotweave]",
         `url = "${localUrl}"`,
       ];
-      if (token) {
-        lines.push(`http_headers = { Authorization = "Bearer ${token}" }`);
-      }
+      if (token) lines.push(`http_headers = { Authorization = "Bearer ${token}" }`);
       return lines.join("\n");
     }
     if (client === "remote") {
       return [
-        `# Remote Streamable HTTP (enable 'Allow remote access' + Bearer token first)`,
-        `URL: http://<YOUR-LAN-IP>:${cfg.port}/mcp`,
-        `Header: Authorization: Bearer ${token || "<SET-A-BEARER-TOKEN>"}`,
+        `# 1. Enable "Allow remote access" + Bearer Token on Server tab`,
+        `Endpoint: http://<YOUR-LAN-IP>:${cfg.port}/mcp`,
+        `Header:   Authorization: Bearer ${token || "<GENERATE-A-TOKEN>"}`,
         "",
-        "# Example curl health check:",
+        `# 2. Health check from remote machine:`,
         `curl -s http://<YOUR-LAN-IP>:${cfg.port}/health`,
         "",
-        "# Example bridge env on remote SSH / container machine:",
+        `# 3. Remote Stdio bridge (SSH devbox / Docker container):`,
         `ZOTWEAVE_URL="http://<YOUR-LAN-IP>:${cfg.port}/mcp" \\`,
-        `ZOTWEAVE_TOKEN="${token || "<SET-A-BEARER-TOKEN>"}" \\`,
+        `ZOTWEAVE_TOKEN="${token || "<GENERATE-A-TOKEN>"}" \\`,
         `node zotweave-mcp-bridge.mjs`,
       ].join("\n");
     }
-    return url;
+    return localUrl;
   }
 
-  function syncPresetFieldLock(preset) {
+  function syncPresetUI(preset) {
+    document.querySelectorAll(".zw-preset-card").forEach((card) => {
+      card.classList.toggle("active", card.getAttribute("data-preset") === preset);
+    });
     const isCustom = preset === "custom";
     const presetVals = PRESETS[preset];
     for (const [id, key] of [
@@ -305,13 +332,12 @@
     const warnRemote = byId("zw-remote-warn");
     if (warnRemote) warnRemote.classList.toggle("show", Boolean(cfg.allowRemote));
 
-    setVal("zw-content-preset", cfg.contentPreset);
     setVal("zw-max-chars", cfg.maxContentChars);
     setVal("zw-search-limit", cfg.defaultSearchLimit);
     setVal("zw-max-attachments", cfg.maxAttachments);
     setVal("zw-max-notes", cfg.maxNotes);
     setVal("zw-max-annotations", cfg.maxAnnotations);
-    syncPresetFieldLock(cfg.contentPreset);
+    syncPresetUI(cfg.contentPreset);
     setChk("zw-include-metadata", cfg.includeMetadata);
     setChk("zw-include-snapshots", cfg.includeWebpageSnapshots);
     setChk("zw-compress-ws", cfg.compressWhitespace);
@@ -331,15 +357,16 @@
     setVal("zw-db-path", cfg.semantic.indexDbPath);
     setChk("zw-auto-index", cfg.semantic.autoUpdateIndex);
 
-    const badgeEl = byId("zw-status-badge");
-    if (badgeEl) {
+    const pillEl = byId("zw-status-pill");
+    const pillTxt = byId("zw-status-text");
+    if (pillEl && pillTxt) {
       if (status.running) {
         const hostTag = status.allowRemote ? "0.0.0.0" : "127.0.0.1";
-        badgeEl.textContent = `${hostTag}:${status.port}`;
-        badgeEl.className = status.allowRemote ? "zw-badge zw-badge-warn" : "zw-badge zw-badge-ok";
+        pillTxt.textContent = `${hostTag}:${status.port}`;
+        pillEl.className = status.allowRemote ? "zw-status-pill zw-pill-warn" : "zw-status-pill zw-pill-ok";
       } else {
-        badgeEl.textContent = status.lastError ? "Error" : "Stopped";
-        badgeEl.className = "zw-badge zw-badge-err";
+        pillTxt.textContent = status.lastError ? "Error" : "Stopped";
+        pillEl.className = "zw-status-pill zw-pill-err";
       }
     }
 
@@ -347,17 +374,19 @@
     if (detailEl) {
       if (status.running) {
         detailEl.textContent =
-          `Bind: ${status.bindHost}:${status.port}  |  Tools: ${status.toolCount}  |  ` +
-          `Sessions: ${status.activeSessions}  |  Better BibTeX: ${status.betterBibTeX ? "Detected" : "Optional (Native OK)"}`;
+          `Endpoint: http://${status.bindHost}:${status.port}/mcp  ·  Tools: ${status.toolCount}  ·  ` +
+          `Sessions: ${status.activeSessions}  ·  Better BibTeX: ${status.betterBibTeX ? "Active" : "Optional (Native OK)"}`;
       } else if (status.lastError) {
         detailEl.textContent = `Server error: ${status.lastError}`;
       } else {
-        detailEl.textContent = "Server is stopped.";
+        detailEl.textContent = lang === "zh" ? "服务器已停止。" : "Server is stopped.";
       }
     }
 
     const snippetEl = byId("zw-snippet");
     if (snippetEl) snippetEl.textContent = buildSnippet(activeClient, cfg);
+    const captionEl = byId("zw-code-caption");
+    if (captionEl) captionEl.textContent = CLIENT_CAPTIONS[activeClient] || "";
   }
 
   async function refreshSemanticStats() {
@@ -372,58 +401,47 @@
       if (byId("zw-stat-items")) {
         byId("zw-stat-items").textContent = `${idx.indexedItems || 0}` + (idx.failedItems ? ` (${idx.failedItems}!)` : "");
       }
-      if (byId("zw-stat-vectors")) {
-        byId("zw-stat-vectors").textContent = `${idx.totalVectors || 0}`;
-      }
-      if (byId("zw-stat-dbsize")) {
-        byId("zw-stat-dbsize").textContent = `${idx.dbSizeMB ?? 0} MB`;
-      }
-      if (byId("zw-stat-state")) {
-        byId("zw-stat-state").textContent = String(prog.state || "idle");
-      }
+      if (byId("zw-stat-vectors")) byId("zw-stat-vectors").textContent = `${idx.totalVectors || 0}`;
+      if (byId("zw-stat-dbsize")) byId("zw-stat-dbsize").textContent = `${idx.dbSizeMB ?? 0} MB`;
+      if (byId("zw-stat-state")) byId("zw-stat-state").textContent = String(prog.state || "idle");
 
       const mismatchEl = byId("zw-mismatch-warn");
-      if (mismatchEl) {
-        mismatchEl.classList.toggle("show", Boolean(s.dimensionMismatch || s.modelMismatch));
-      }
+      if (mismatchEl) mismatchEl.classList.toggle("show", Boolean(s.dimensionMismatch || s.modelMismatch));
 
       const pct = prog.total > 0 ? Math.min(100, Math.round((prog.processed / prog.total) * 100)) : 0;
-      if (byId("zw-progress-fill")) {
-        byId("zw-progress-fill").style.width = `${pct}%`;
-      }
+      if (byId("zw-progress-fill")) byId("zw-progress-fill").style.width = `${pct}%`;
+
       if (byId("zw-progress-text")) {
         const parts = [];
         if (prog.total > 0) {
           parts.push(`${prog.processed}/${prog.total} (${pct}%)`);
           parts.push(`ok=${prog.succeeded} skip=${prog.skipped} fail=${prog.failed}`);
+        } else {
+          parts.push(lang === "zh" ? "空闲：点击下方按钮开始构建本地 Int8 向量索引" : "Idle: click Build Incremental below to index your library");
         }
         if (prog.etaSeconds !== null && prog.etaSeconds !== undefined && prog.state === "indexing") {
           parts.push(`ETA ~${prog.etaSeconds}s`);
         }
-        if (prog.currentItemTitle) {
-          parts.push(prog.currentItemTitle.slice(0, 60));
-        }
-        if (prog.lastError) {
-          parts.push(`Last error: ${prog.lastError.slice(0, 120)}`);
-        }
-        byId("zw-progress-text").textContent = parts.join(" · ");
+        if (prog.currentItemTitle) parts.push(prog.currentItemTitle.slice(0, 56));
+        if (prog.lastError) parts.push(`Error: ${prog.lastError.slice(0, 120)}`);
+        byId("zw-progress-text").textContent = parts.join("  ·  ");
       }
+
       if (byId("zw-db-path-info")) {
         byId("zw-db-path-info").textContent =
-          `DB: ${idx.dbPath || "(not opened)"}  |  Dims: ${idx.storedDimensions || "—"}  |  ` +
-          `Model: ${idx.storedModel || "—"}  |  ZH/EN: ${idx.zhVectors || 0}/${idx.enVectors || 0}`;
+          `DB: ${idx.dbPath || "(not opened)"}  ·  Dims: ${idx.storedDimensions || "—"}  ·  ` +
+          `Model: ${idx.storedModel || "—"}  ·  ZH/EN: ${idx.zhVectors || 0}/${idx.enVectors || 0}`;
       }
+
       if (byId("zw-usage-detail")) {
         byId("zw-usage-detail").textContent =
-          `Total Tokens: ${usage.totalTokens || 0} (Session: ${usage.sessionTokens || 0})  |  ` +
-          `Requests: ${usage.totalRequests || 0}  |  Est. Cost: $${Number(usage.estimatedCostUsd || 0).toFixed(4)}  |  ` +
-          `RPM/TPM: ${usage.currentRpm || 0}/${usage.currentTpm || 0}  |  Rate-Limit Hits: ${usage.rateLimitHits || 0}`;
+          `Tokens: ${usage.totalTokens || 0} (session ${usage.sessionTokens || 0})  ·  ` +
+          `Requests: ${usage.totalRequests || 0}  ·  Est. Cost: $${Number(usage.estimatedCostUsd || 0).toFixed(4)}  ·  ` +
+          `RPM/TPM: ${usage.currentRpm || 0}/${usage.currentTpm || 0}  ·  429/Limits: ${usage.rateLimitHits || 0}`;
       }
 
       if (prog.state === "indexing" || prog.state === "paused") {
-        if (!pollTimer) {
-          pollTimer = setInterval(refreshSemanticStats, 1200);
-        }
+        if (!pollTimer) pollTimer = setInterval(refreshSemanticStats, 1200);
       } else if (pollTimer) {
         clearInterval(pollTimer);
         pollTimer = null;
@@ -454,20 +472,22 @@
       byId("zw-lang-toggle")?.addEventListener("click", () => {
         lang = lang === "zh" ? "en" : "zh";
         applyI18n();
+        refreshUI();
+        refreshSemanticStats();
       });
 
       document.querySelectorAll(".zw-nav-btn").forEach((btn) => {
         btn.addEventListener("click", () => setActiveTab(btn.getAttribute("data-tab") || "server"));
       });
 
-      // Server & Remote handlers
+      // Server & Remote
       byId("zw-enabled")?.addEventListener("change", (e) => {
         addon.updateConfig({ enabled: Boolean(e.target.checked) });
-        setTimeout(refreshUI, 250);
+        setTimeout(refreshUI, 240);
       });
       byId("zw-allow-remote")?.addEventListener("change", (e) => {
         addon.updateConfig({ allowRemote: Boolean(e.target.checked) });
-        setTimeout(refreshUI, 250);
+        setTimeout(refreshUI, 240);
       });
       byId("zw-require-remote-auth")?.addEventListener("change", (e) => {
         addon.updateConfig({ requireAuthForRemote: Boolean(e.target.checked) });
@@ -507,12 +527,14 @@
         refreshUI();
       });
 
-      // Content Presets handlers
-      byId("zw-content-preset")?.addEventListener("change", (e) => {
-        const preset = e.target.value;
-        addon.updateConfig({ contentPreset: preset });
-        syncPresetFieldLock(preset);
-        refreshUI();
+      // Content Preset Cards
+      document.querySelectorAll(".zw-preset-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          const preset = card.getAttribute("data-preset") || "standard";
+          addon.updateConfig({ contentPreset: preset });
+          syncPresetUI(preset);
+          refreshUI();
+        });
       });
       for (const [id, key] of [
         ["zw-max-chars", "maxContentChars"],
@@ -530,7 +552,26 @@
       byId("zw-include-snapshots")?.addEventListener("change", (e) => addon.updateConfig({ includeWebpageSnapshots: Boolean(e.target.checked) }));
       byId("zw-compress-ws")?.addEventListener("change", (e) => addon.updateConfig({ compressWhitespace: Boolean(e.target.checked) }));
 
-      // Semantic API handlers
+      // Quick Endpoint Chips & API Key Show/Hide
+      document.querySelectorAll(".zw-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const url = chip.getAttribute("data-ep-url") || "";
+          const model = chip.getAttribute("data-ep-model") || "";
+          addon.updateConfig({ semantic: { baseUrl: url, model } });
+          if (byId("zw-emb-url")) byId("zw-emb-url").value = url;
+          if (byId("zw-emb-model")) byId("zw-emb-model").value = model;
+        });
+      });
+      byId("zw-toggle-key")?.addEventListener("click", () => {
+        const keyEl = byId("zw-emb-key");
+        const btn = byId("zw-toggle-key");
+        if (!keyEl || !btn) return;
+        const showing = keyEl.type === "text";
+        keyEl.type = showing ? "password" : "text";
+        const dict = I18N[lang] || I18N.en;
+        btn.textContent = showing ? dict.btnShow : dict.btnHide;
+      });
+
       const bindSem = (id, key, transform) => {
         byId(id)?.addEventListener("change", (e) => {
           const raw = e.target.type === "checkbox" ? e.target.checked : e.target.value;
@@ -589,53 +630,28 @@
         }
       });
 
-      // Index control handlers
+      // Index Controls
       byId("zw-idx-build")?.addEventListener("click", () => {
-        try {
-          addon.startIndexJob("build");
-        } catch (err) {
-          if (byId("zw-progress-text")) byId("zw-progress-text").textContent = err?.message || String(err);
-        }
+        try { addon.startIndexJob("build"); } catch (err) { if (byId("zw-progress-text")) byId("zw-progress-text").textContent = err?.message || String(err); }
         refreshSemanticStats();
       });
       byId("zw-idx-rebuild")?.addEventListener("click", () => {
         const msg = lang === "zh" ? "确定要清空并重建全部向量索引吗？" : "Clear and rebuild the entire semantic vector index?";
         if (!window.confirm(msg)) return;
-        try {
-          addon.startIndexJob("rebuild");
-        } catch (err) {
-          if (byId("zw-progress-text")) byId("zw-progress-text").textContent = err?.message || String(err);
-        }
+        try { addon.startIndexJob("rebuild"); } catch (err) { if (byId("zw-progress-text")) byId("zw-progress-text").textContent = err?.message || String(err); }
         refreshSemanticStats();
       });
       byId("zw-idx-retry")?.addEventListener("click", () => {
-        try {
-          addon.startIndexJob("retry_failed");
-        } catch (err) {
-          if (byId("zw-progress-text")) byId("zw-progress-text").textContent = err?.message || String(err);
-        }
+        try { addon.startIndexJob("retry_failed"); } catch (err) { if (byId("zw-progress-text")) byId("zw-progress-text").textContent = err?.message || String(err); }
         refreshSemanticStats();
       });
-      byId("zw-idx-pause")?.addEventListener("click", () => {
-        addon.pauseIndex();
-        refreshSemanticStats();
-      });
-      byId("zw-idx-resume")?.addEventListener("click", () => {
-        addon.resumeIndex();
-        refreshSemanticStats();
-      });
-      byId("zw-idx-abort")?.addEventListener("click", () => {
-        addon.abortIndex();
-        refreshSemanticStats();
-      });
+      byId("zw-idx-pause")?.addEventListener("click", () => { addon.pauseIndex(); refreshSemanticStats(); });
+      byId("zw-idx-resume")?.addEventListener("click", () => { addon.resumeIndex(); refreshSemanticStats(); });
+      byId("zw-idx-abort")?.addEventListener("click", () => { addon.abortIndex(); refreshSemanticStats(); });
       byId("zw-idx-clear")?.addEventListener("click", async () => {
         const msg = lang === "zh" ? "确定要清空所有向量索引数据吗？" : "Clear all stored semantic vectors?";
         if (!window.confirm(msg)) return;
-        try {
-          await addon.clearIndex();
-        } catch (err) {
-          if (byId("zw-progress-text")) byId("zw-progress-text").textContent = err?.message || String(err);
-        }
+        try { await addon.clearIndex(); } catch (err) { if (byId("zw-progress-text")) byId("zw-progress-text").textContent = err?.message || String(err); }
         refreshSemanticStats();
       });
       byId("zw-idx-refresh")?.addEventListener("click", () => refreshSemanticStats());
@@ -646,33 +662,28 @@
         refreshSemanticStats();
       });
 
-      // Client snippet handlers
+      // Client Snippets
       document.querySelectorAll(".zw-client-tab").forEach((btn) => {
         btn.addEventListener("click", () => {
           activeClient = btn.getAttribute("data-client") || "antigravity";
+          document.querySelectorAll(".zw-client-tab").forEach((b) => b.classList.toggle("active", b === btn));
           refreshUI();
         });
       });
       byId("zw-copy-snippet")?.addEventListener("click", () => {
         const text = byId("zw-snippet")?.textContent || "";
-        if (text) {
-          copyToClipboard(text);
-          const btn = byId("zw-copy-snippet");
-          if (btn) {
-            const dict = I18N[lang] || I18N.en;
-            btn.textContent = dict.copied;
-            setTimeout(() => {
-              btn.textContent = dict.btnCopy;
-            }, 1200);
-          }
+        if (!text) return;
+        copyToClipboard(text);
+        const btn = byId("zw-copy-snippet");
+        if (btn) {
+          const dict = I18N[lang] || I18N.en;
+          btn.textContent = dict.copied;
+          setTimeout(() => { btn.textContent = dict.btnCopy; }, 1200);
         }
       });
 
       window.addEventListener("unload", () => {
-        if (pollTimer) {
-          clearInterval(pollTimer);
-          pollTimer = null;
-        }
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       });
 
       refreshUI();
