@@ -1,5 +1,62 @@
 import type { SemanticConfig } from "../types.ts";
 
+declare const Zotero: any;
+
+interface RawHttpResponse {
+  status: number;
+  ok: boolean;
+  text: string;
+}
+
+async function postJsonHttp(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+  timeoutMs: number
+): Promise<RawHttpResponse> {
+  // Inside Zotero 7-10 bootstrap sandbox, Zotero.HTTP.request is always available
+  // whereas Web globals like AbortController/fetch may be absent.
+  if (typeof Zotero !== "undefined" && Zotero?.HTTP?.request) {
+    const xhr = await Zotero.HTTP.request("POST", url, {
+      headers,
+      body,
+      timeout: timeoutMs,
+      successCodes: false,
+      errorDelayMax: 0,
+      anon: true,
+      logBodyLength: 0,
+    });
+    const status = Number(xhr?.status) || 0;
+    return {
+      status,
+      ok: status >= 200 && status < 300,
+      text: String(xhr?.responseText ?? ""),
+    };
+  }
+
+  // Fallback for Node.js tests / non-Zotero runtimes
+  const hasAbort = typeof AbortController !== "undefined";
+  const controller = hasAbort ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (timer) clearTimeout(timer);
+    return {
+      status: res.status,
+      ok: res.ok,
+      text: await res.text(),
+    };
+  } catch (err) {
+    if (timer) clearTimeout(timer);
+    throw err;
+  }
+}
+
 export interface ApiUsageStats {
   totalTokens: number;
   totalRequests: number;
@@ -220,21 +277,16 @@ export class EmbeddingClient {
           };
 
     const timeoutMs = Math.max(5, Math.min(cfg.timeoutSec || 30, 600)) * 1000;
+    const bodyStr = JSON.stringify(payload);
     let lastError: Error | null = null;
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers,
-          body: JSON.stringify(payload),
-          signal: controller.signal,
-        });
-        clearTimeout(timer);
-
-        const rawText = await res.text();
+        const res = await postJsonHttp(url, headers, bodyStr, timeoutMs);
+        const rawText = res.text;
+        if (res.status === 0) {
+          throw new Error(`Network error: unable to reach ${url} (connection refused or timed out)`);
+        }
         if (!res.ok) {
           const info = classifyHttpError(res.status, rawText);
           if (res.status === 429) {
@@ -286,8 +338,7 @@ export class EmbeddingClient {
           endpointUsed: url,
         };
       } catch (err: any) {
-        clearTimeout(timer);
-        if (err?.name === "AbortError") {
+        if (err?.name === "AbortError" || err?.name === "TimeoutException" || /timeout/i.test(String(err?.message || ""))) {
           lastError = new Error(`Embedding request timed out after ${cfg.timeoutSec || 30}s (${url})`);
           (lastError as any).errorKind = "network";
         } else {

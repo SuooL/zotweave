@@ -313,7 +313,9 @@ export class VectorStore {
       const bytes =
         rawBlob instanceof Uint8Array
           ? rawBlob
-          : Array.isArray(rawBlob)
+          : ArrayBuffer.isView(rawBlob)
+          ? new Uint8Array(rawBlob.buffer, rawBlob.byteOffset, rawBlob.byteLength)
+          : rawBlob && typeof rawBlob.length === "number"
           ? Uint8Array.from(rawBlob)
           : new Uint8Array(0);
       list.push({
