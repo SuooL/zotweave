@@ -1,8 +1,31 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { McpHttpHandler } from "../zotero-plugin/src/server/mcp-handler.ts";
 import { computeRelevanceScore, extractSnippets } from "../zotero-plugin/src/utils/formatters.ts";
 import { htmlToPlainText, markdownToZoteroHtml } from "../zotero-plugin/src/utils/markdown.ts";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+test("zotero-plugin/manifest.json satisfies Zotero 7-10 mandatory extension fields", () => {
+  const manifestPath = path.resolve(__dirname, "../zotero-plugin/manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  assert.equal(manifest.manifest_version, 2);
+  assert.ok(manifest.applications?.zotero?.id, "applications.zotero.id is required by Zotero");
+  assert.match(
+    String(manifest.applications?.zotero?.update_url || ""),
+    /^https:\/\//,
+    "applications.zotero.update_url is required by Zotero 7-10 Extension.sys.mjs"
+  );
+  assert.ok(manifest.applications?.zotero?.strict_min_version, "strict_min_version required");
+  assert.ok(manifest.applications?.zotero?.strict_max_version, "strict_max_version required");
+  assert.ok(
+    !String(manifest.applications.zotero.strict_min_version).includes("*"),
+    "strict_min_version must not contain '*'"
+  );
+});
 
 test("markdownToZoteroHtml converts headings, lists, code, links, tables and escapes HTML", () => {
   const md = [
