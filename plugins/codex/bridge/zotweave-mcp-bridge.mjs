@@ -50,7 +50,7 @@ function parseCliArgs(argv) {
 const cliOpts = parseCliArgs(process.argv.slice(2));
 const client = new ZotWeaveClient({
   ...cliOpts,
-  clientInfo: { name: "zotweave-mcp-bridge", version: "0.1.0" },
+  clientInfo: { name: "zotweave-mcp-bridge", version: "0.0.1" },
 });
 
 function writeStdout(obj) {
@@ -100,7 +100,7 @@ async function handleMessage(msg) {
         result: {
           protocolVersion: requestedVersion,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "zotweave", version: "0.1.0" },
+          serverInfo: { name: "zotweave", version: "0.0.1" },
           instructions:
             "ZotWeave bridge is ready. Launch Zotero with the ZotWeave plugin enabled if tools report Zotero offline.",
         },

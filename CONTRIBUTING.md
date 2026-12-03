@@ -6,20 +6,20 @@
 
 ## 1. 分支模型（`main` / `dev` / `feature`）
 
-本仓库采用清晰的三层分支流，**严禁直接向 `main` 强推或提交未经验证的代码**：
+本仓库采用严格的三层分支流，**严禁直接向 `dev` 或 `main` 本地提交、直推或强推**（GitHub 仓库已对 `dev` 与 `main` 同时开启 `enforce_admins: true` 分支保护，强制所有变更必须走 PR + CI 门禁）：
 
 | 分支 | 定位 | 来源分支 | 合并目标 | 保护与要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`main`** | 稳定发布主干（随时可打 tag 发布 `.xpi`） | — | — | 受保护分支；只接受来自 `dev`（常规发版）或 `hotfix/*` 的 PR；CI 必须全绿 |
-| **`dev`** | 日常开发集成分支（默认 PR 目标） | `main` | `main` | 受保护分支；所有功能/修复先汇聚到此并保持 CI 全绿 |
-| **`feat/<scope>-<slug>`** | 新功能开发分支 | `dev` | `dev` | 单一主题、小步提交、Squash Merge 入 `dev` |
-| **`fix/<scope>-<slug>`** | 缺陷修复分支 | `dev` | `dev` | 附带复现与回归测试、Squash Merge 入 `dev` |
+| **`main`** | 稳定发布主干（**唯一允许打版本 tag 发布 `.xpi` 的分支**） | — | — | 硬保护分支（禁止直推）；只接受来自 `dev`（常规发版）或 `hotfix/*` 的 PR；CI `build-and-test` 必须全绿 |
+| **`dev`** | 日常开发集成分支（默认 PR 目标） | `main` | `main` | 硬保护分支（禁止直推）；所有功能/修复必须通过特性分支 PR + Squash Auto-Merge 合入 |
+| **`feat/<scope>-<slug>`** | 新功能开发分支 | `dev` | `dev` | 单一主题、本地先过全套 CI、PR 开启 Squash Auto-Merge、合入后自动删分支 |
+| **`fix/<scope>-<slug>`** | 缺陷修复分支 | `dev` | `dev` | 附带复现与回归测试、本地先过全套 CI、Squash Auto-Merge 入 `dev` |
 | **`refactor/<scope>-<slug>`** | 重构分支 | `dev` | `dev` | 不改变对外 MCP 协议契约 |
-| **`docs/<slug>`** / **`chore/<slug>`** | 文档、CI、依赖维护 | `dev` | `dev` | 保持轻量化 |
-| **`hotfix/<slug>`** | 紧急线上修复（仅生产阻断 Bug） | `main` | `main` **且同步回** `dev` | 合并 `main` 后立即打补丁 tag 并回并 `dev` |
+| **`docs/<slug>`** / **`chore/<slug>`** | 文档、CI、发版准备与依赖维护 | `dev` | `dev` | 保持轻量化，同样必须走 PR 入 `dev` |
+| **`hotfix/<slug>`** | 紧急线上修复（仅生产阻断 Bug） | `main` | `main` **且同步回** `dev` | 合并 `main` 后立即打补丁 tag 并 PR 回并 `dev` |
 
 ### 常用 `<scope>` 约定
-- `zotero` — `zotero-plugin/`（Zotero 7–10 `.xpi` 插件、HTTP/MCP 服务、19 工具、设置面板）
+- `zotero` / `semantic` / `ui` — `zotero-plugin/`（Zotero 7–10 `.xpi` 插件、HTTP/MCP 服务、23 工具、语义索引、设置面板）
 - `core` — `packages/core/`（共享零依赖 HTTP 客户端）
 - `bridge` — `packages/mcp-bridge/`（Stdio ↔ Streamable HTTP 桥接器）
 - `antigravity` — `plugins/antigravity/`（Antigravity 原生插件）
@@ -27,33 +27,42 @@
 - `codex` — `plugins/codex/`（OpenAI Codex 插件与配置）
 - `claude` — `plugins/claude/`（Claude Code / Desktop 插件）
 - `shared` — `shared/`（统一 `SKILL.md`、`AGENTS.md`、Logo 图标）
-- `scripts` / `ci` / `docs` — 安装器、`doctor`、GitHub Actions 与文档
+- `scripts` / `ci` / `docs` — 安装器、`local-embed-server`、`launchd` 服务、`doctor`、GitHub Actions 与文档
 
 ---
 
-## 2. 标准开发流程（Step-by-Step）
+## 2. 标准开发流程（`feature` → 本地 CI → PR → Auto-Merge）
+
+**严禁跳过本地 CI 或直接向 `dev` / `main` 提交推送**，每次改动严格按以下 5 步执行：
 
 ```bash
-# 1. 确保本地 dev 最新
+# 1. 确保本地 dev 与远端一致，并切出短生命周期特性分支
 git checkout dev
 git pull --ff-only origin dev
-
-# 2. 从 dev 切出特性分支
 git checkout -b feat/zotero-semantic-filter
 
-# 3. 开发、构建与同步单一信源
+# 2. 开发、构建与本地完整 CI 校验（与 .github/workflows/ci.yml 完全一致）
 npm run build        # 打包 zotero-plugin/dist/zotweave.xpi 并同步 shared/ 到四端
-npm test             # 运行单元测试、Stdio 桥接测试、DSH 包校验
 npm run verify:sync  # 确认各客户端插件包与 shared/ 零漂移
+npm test             # 运行单元测试、Stdio 桥接测试、DSH 包校验
 
-# 4. 如涉及 Zotero 运行时改动，务必执行真机端到端验证
+# 3. 涉及 zotero-plugin/ 运行时改动时，必须执行真机端到端验证
 npm run doctor
 npm run test:live
 
-# 5. 提交并推送特性分支，提 PR 到 dev
+# 4. 提交并推送特性分支，提 PR 到 dev，并开启 Squash Auto-Merge
 git push -u origin feat/zotero-semantic-filter
 gh pr create --base dev --fill
+gh pr merge --auto --squash --delete-branch
+
+# 5. PR 自动合入并删除远端分支后，同步本地 dev 并清理本地分支
+git checkout dev
+git pull --ff-only origin dev
+git fetch --prune origin
+git branch -d feat/zotero-semantic-filter
 ```
+
+> 常规发版只在 `main` 上执行：先通过 `chore/release-vX.Y.Z` → PR 合入 `dev`，再提 `dev` → `main` 的 Release PR（使用 Merge Commit + Auto-Merge），合入后在 `main` 上打 `vX.Y.Z` tag 推送即可自动触发 GitHub Release。完整细则见 [docs/development-workflow.md](./docs/development-workflow.md) 与 [AGENTS.md](./AGENTS.md)。
 
 ---
 

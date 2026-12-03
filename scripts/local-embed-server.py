@@ -263,7 +263,7 @@ class EmbeddingRequest(BaseModel):
 
 
 def create_app(engine: EmbeddingEngine) -> FastAPI:
-    app = FastAPI(title="ZotWeave Local Embedding Server", version="0.1.0")
+    app = FastAPI(title="ZotWeave Local Embedding Server", version="0.0.1")
 
     @app.get("/health")
     def health() -> dict[str, Any]:
