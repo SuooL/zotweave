@@ -2,7 +2,18 @@ import type { SemanticConfig } from "../types.ts";
 import { getItemCreators, getItemTags, safeGetField } from "../utils/formatters.ts";
 import { htmlToPlainText } from "../utils/markdown.ts";
 import { EmbeddingClient, type ApiUsageStats, type ConnectionTestResult } from "./embedding-client.ts";
-import { chunkText, detectLang, fastHash, l2Normalize } from "./math.ts";
+import {
+  buildBudgetedChunks,
+  buildPdfTextSignature,
+  detectLang,
+  fastHash,
+  isDuplicatePdfSignature,
+  isSupplementaryPdf,
+  l2Normalize,
+  stripReferencesSection,
+  type BudgetedPdfInput,
+  type PdfTextSignature,
+} from "./math.ts";
 import { VectorStore, type VectorSearchHit, type VectorStoreStats } from "./vector-store.ts";
 
 declare const Zotero: any;
@@ -22,7 +33,33 @@ export interface IndexProgress {
   lastError: string | null;
 }
 
-async function extractIndexableText(item: any): Promise<{ text: string; hash: string }> {
+async function readAttachmentCachedText(att: any): Promise<string> {
+  try {
+    const cacheFile = Zotero.Fulltext?.getItemCacheFile?.(att);
+    if (cacheFile && (await cacheFile.exists?.())) {
+      const text = String((await Zotero.File.getContentsAsync(cacheFile)) || "");
+      if (text.trim()) return text;
+    }
+  } catch {
+    // Fall through to Zotero FTS5 pages API
+  }
+  try {
+    if (Zotero.Fulltext?.getPages) {
+      const pages = await Zotero.Fulltext.getPages(att.id);
+      if (Array.isArray(pages) && pages.length > 0) {
+        return pages.map((p: any) => (typeof p === "string" ? p : p?.text || "")).join("\n");
+      }
+    }
+  } catch {
+    // Ignore
+  }
+  return "";
+}
+
+async function extractIndexableContent(
+  item: any,
+  chunkSig = ""
+): Promise<{ headerText: string; pdfs: BudgetedPdfInput[]; hash: string }> {
   const title = safeGetField(item, "title");
   const creators = getItemCreators(item).join(", ");
   const date = safeGetField(item, "date");
@@ -39,54 +76,147 @@ async function extractIndexableText(item: any): Promise<{ text: string; hash: st
     abstract ? `Abstract: ${abstract}` : "",
   ].filter(Boolean);
 
-  let bodyText = "";
+  let notesBlock = "";
+  let annotationsBlock = "";
+  const pdfs: BudgetedPdfInput[] = [];
   let attSig = "";
+  let noteSig = "";
+  let annSig = "";
+  let totalPdfChars = 0;
 
   if (item.isRegularItem?.()) {
-    // 1. Pull cached PDF full text if available (fast, zero PDFWorker spawn during bulk indexing)
+    // 1. High-priority child notes (placed BEFORE PDF body so long papers never truncate user notes)
+    try {
+      const noteIds: number[] = item.getNotes?.() || [];
+      if (noteIds.length > 0) {
+        const notes: any[] = (await Zotero.Items.getAsync(noteIds.slice(0, 10))) || [];
+        const activeNotes = notes.filter((n) => n && !n.deleted);
+        noteSig = activeNotes.map((n) => `${n.key}:${n.dateModified || ""}`).join(",");
+        const pieces: string[] = [];
+        let totalChars = 0;
+        for (const n of activeNotes) {
+          const plain = htmlToPlainText(n.getNote?.() || "").trim().slice(0, 2000);
+          if (!plain) continue;
+          if (totalChars + plain.length > 8000) {
+            const rem = 8000 - totalChars;
+            if (rem >= 120) pieces.push(plain.slice(0, rem));
+            break;
+          }
+          pieces.push(plain);
+          totalChars += plain.length;
+        }
+        if (pieces.length > 0) {
+          notesBlock = `Notes:\n${pieces.join("\n\n")}`;
+        }
+      }
+    } catch {
+      // Ignore note extraction errors
+    }
+
+    // 2. Attachments: collect PDF highlights/annotations (high-priority) + deduplicated main & supplementary PDFs
     try {
       const attIds: number[] = item.getAttachments?.() || [];
       const atts: any[] = attIds.length ? (await Zotero.Items.getAsync(attIds)) || [] : [];
-      const pdfAtt = atts.find(
-        (a) =>
-          a &&
-          !a.deleted &&
-          (a.attachmentContentType === "application/pdf" ||
-            /\.pdf$/i.test(String(a.attachmentFilename || "")))
-      );
-      if (pdfAtt) {
-        attSig = `${pdfAtt.key}:${pdfAtt.dateModified || ""}`;
-        const cacheFile = Zotero.Fulltext?.getItemCacheFile?.(pdfAtt);
-        if (cacheFile && (await cacheFile.exists?.())) {
-          bodyText = String((await Zotero.File.getContentsAsync(cacheFile)) || "");
+      const activeAtts = atts.filter((a) => a && !a.deleted);
+
+      // 2a. PDF highlights & user comments across all attachments
+      const rawAnns: Array<{ sortIndex: string; line: string; mod: string }> = [];
+      for (const att of activeAtts) {
+        const anns: any[] = att.getAnnotations?.() || [];
+        for (const ann of anns) {
+          if (!ann || ann.deleted) continue;
+          const hl = String(ann.annotationText || "").trim();
+          const cmt = String(ann.annotationComment || "").trim();
+          if (!hl && !cmt) continue;
+          const page = String(ann.annotationPageLabel || "").trim();
+          const prefix = page ? `[p.${page}] ` : "";
+          const line =
+            hl && cmt
+              ? `${prefix}"${hl}" — Note: ${cmt}`
+              : hl
+              ? `${prefix}"${hl}"`
+              : `${prefix}Note: ${cmt}`;
+          rawAnns.push({
+            sortIndex: String(ann.annotationSortIndex || ""),
+            line: line.slice(0, 800),
+            mod: String(ann.dateModified || ""),
+          });
         }
+      }
+      if (rawAnns.length > 0) {
+        rawAnns.sort((a, b) => a.sortIndex.localeCompare(b.sortIndex));
+        const annLines: string[] = [];
+        let annChars = 0;
+        let latestMod = "";
+        for (const a of rawAnns.slice(0, 60)) {
+          if (a.mod > latestMod) latestMod = a.mod;
+          if (annChars + a.line.length > 8000) break;
+          annLines.push(a.line);
+          annChars += a.line.length;
+        }
+        annSig = `${rawAnns.length}:${latestMod}:${annChars}`;
+        if (annLines.length > 0) {
+          annotationsBlock = `Highlights & Annotations:\n${annLines.join("\n")}`;
+        }
+      }
+
+      // 2b. Cached PDF fulltext: classify main vs supplementary, deduplicate identical copies, strip References
+      const pdfMeta = activeAtts
+        .filter(
+          (a) =>
+            a.attachmentContentType === "application/pdf" ||
+            /\.pdf$/i.test(String(a.attachmentFilename || ""))
+        )
+        .map((a) => {
+          const filename = String(a.attachmentFilename || "");
+          const attTitle = safeGetField(a, "title");
+          return {
+            att: a,
+            filename: filename || attTitle || String(a.key),
+            isSupp: isSupplementaryPdf(filename, attTitle),
+          };
+        })
+        .sort((a, b) => Number(a.isSupp) - Number(b.isSupp));
+
+      const candidates = pdfMeta.slice(0, 6);
+      attSig = candidates.map((p) => `${p.att.key}:${p.att.dateModified || ""}`).join(",");
+
+      const seenSigs: PdfTextSignature[] = [];
+      let mainCount = 0;
+      let suppCount = 0;
+      for (const p of candidates) {
+        if (!p.isSupp && mainCount >= 2) continue;
+        if (p.isSupp && suppCount >= 3) continue;
+
+        const rawPdf = await readAttachmentCachedText(p.att);
+        if (!rawPdf.trim()) continue;
+        const cleaned = stripReferencesSection(rawPdf).trim();
+        if (!cleaned) continue;
+
+        const sig = buildPdfTextSignature(cleaned);
+        if (isDuplicatePdfSignature(sig, seenSigs)) continue;
+        seenSigs.push(sig);
+
+        pdfs.push({
+          label: p.filename,
+          attachmentKey: String(p.att.key),
+          isSupplementary: p.isSupp,
+          text: cleaned,
+        });
+        totalPdfChars += cleaned.length;
+        if (p.isSupp) suppCount += 1;
+        else mainCount += 1;
       }
     } catch {
       // Ignore attachment extraction errors
     }
-
-    // 2. Append short child note summaries
-    try {
-      const noteIds: number[] = item.getNotes?.() || [];
-      if (noteIds.length > 0) {
-        const notes: any[] = (await Zotero.Items.getAsync(noteIds.slice(0, 5))) || [];
-        const noteText = notes
-          .filter((n) => n && !n.deleted)
-          .map((n) => htmlToPlainText(n.getNote?.() || "").slice(0, 1200))
-          .filter(Boolean)
-          .join("\n");
-        if (noteText) {
-          bodyText = `${bodyText}\n\nNotes:\n${noteText}`;
-        }
-      }
-    } catch {
-      // Ignore
-    }
   }
 
-  const combined = `${headerParts.join("\n")}\n\n${bodyText}`.trim();
-  const hash = fastHash(`${item.key}|${item.dateModified || ""}|${attSig}|${combined.length}`);
-  return { text: combined, hash };
+  const headerText = [headerParts.join("\n"), notesBlock, annotationsBlock].filter(Boolean).join("\n\n").trim();
+  const hash = fastHash(
+    `v3|${chunkSig}|${item.key}|${item.dateModified || ""}|${attSig}|${noteSig}|${annSig}|${headerText.length}|${totalPdfChars}`
+  );
+  return { headerText, pdfs, hash };
 }
 
 export class SemanticService {
@@ -158,6 +288,14 @@ export class SemanticService {
 
   private registerNotifier(): void {
     if (this.notifierID || typeof Zotero === "undefined" || !Zotero.Notifier?.registerObserver) return;
+    const resolveRegularParent = async (it: any): Promise<any | null> => {
+      let cur = it;
+      for (let depth = 0; depth < 2 && cur && !cur.isRegularItem?.() && cur.parentItemID; depth += 1) {
+        cur = await Zotero.Items.getAsync(cur.parentItemID);
+      }
+      return cur?.isRegularItem?.() ? cur : null;
+    };
+
     this.notifierID = Zotero.Notifier.registerObserver(
       {
         notify: async (event: string, type: string, ids: number[]) => {
@@ -166,22 +304,27 @@ export class SemanticService {
           if (!cfg.enabled || !cfg.autoUpdateIndex) return;
           if (!["add", "modify", "trash", "delete"].includes(event)) return;
 
+          const items = (await Zotero.Items.getAsync(ids)) || [];
           if (event === "trash" || event === "delete") {
-            const items = (await Zotero.Items.getAsync(ids)) || [];
             for (const it of items) {
-              if (it?.key) {
-                this.store.deleteItem(String(it.key)).catch(() => {});
+              if (!it) continue;
+              if (it.isRegularItem?.()) {
+                if (it.key) this.store.deleteItem(String(it.key)).catch(() => {});
+              } else {
+                // Child note / attachment / annotation deleted -> re-index surviving regular parent
+                const parent = await resolveRegularParent(it);
+                if (parent && !parent.deleted) {
+                  this.pendingAutoKeys.set(String(parent.key), Number(parent.libraryID));
+                }
               }
             }
-            return;
-          }
-
-          const items = (await Zotero.Items.getAsync(ids)) || [];
-          for (const it of items) {
-            if (!it || it.deleted) continue;
-            const target = it.parentItemID ? await Zotero.Items.getAsync(it.parentItemID) : it;
-            if (target?.isRegularItem?.() && !target.deleted) {
-              this.pendingAutoKeys.set(String(target.key), Number(target.libraryID));
+          } else {
+            for (const it of items) {
+              if (!it || it.deleted) continue;
+              const target = await resolveRegularParent(it);
+              if (target && !target.deleted) {
+                this.pendingAutoKeys.set(String(target.key), Number(target.libraryID));
+              }
             }
           }
           if (this.pendingAutoKeys.size > 0) {
@@ -320,9 +463,16 @@ export class SemanticService {
       throw new Error(`Regular item not found: '${itemKey}'`);
     }
 
-    const { text, hash } = await extractIndexableText(item);
+    const chunkSig = `c${cfg.chunkChars}o${cfg.chunkOverlap}m${cfg.maxChunksPerItem}`;
+    const { headerText, pdfs, hash } = await extractIndexableContent(item, chunkSig);
     const title = safeGetField(item, "title") || "(Untitled)";
-    const chunks = chunkText(text, cfg.chunkChars, cfg.chunkOverlap, cfg.maxChunksPerItem);
+    const chunks = buildBudgetedChunks({
+      headerText,
+      pdfs,
+      chunkChars: cfg.chunkChars,
+      overlap: cfg.chunkOverlap,
+      maxChunks: cfg.maxChunksPerItem,
+    });
     if (chunks.length === 0) {
       return { chunkCount: 0, skipped: true };
     }
@@ -492,91 +642,104 @@ export class SemanticService {
     }
 
     const tStart = Date.now();
-    for (const target of targets) {
-      if (this.abortRequested) {
-        this.progress.state = "idle";
-        this.progress.currentItemTitle = "";
-        this.progress.etaSeconds = null;
-        return;
-      }
-      await this.waitIfPaused();
-      if (this.abortRequested) {
-        this.progress.state = "idle";
-        return;
-      }
-
-      const item = await Zotero.Items.getByLibraryAndKeyAsync(target.libraryID, target.itemKey);
-      if (!item || item.deleted || !item.isRegularItem?.()) {
-        this.progress.skipped += 1;
-        this.progress.processed += 1;
-        continue;
-      }
-
-      const title = safeGetField(item, "title") || "(Untitled)";
-      this.progress.currentItemTitle = title;
-
-      try {
-        const { text, hash } = await extractIndexableText(item);
-        const prev = existingHashes.get(target.itemKey);
-        if (mode === "build" && prev && prev.status === "indexed" && prev.hash === hash) {
-          this.progress.skipped += 1;
-          this.progress.processed += 1;
-          continue;
-        }
-
-        const chunks = chunkText(text, cfg.chunkChars, cfg.chunkOverlap, cfg.maxChunksPerItem);
-        if (chunks.length === 0) {
-          this.progress.skipped += 1;
-          this.progress.processed += 1;
-          continue;
-        }
-
-        const batchSize = cfg.batchSize || 16;
-        const vectors: number[][] = [];
-        for (let i = 0; i < chunks.length; i += batchSize) {
-          const slice = chunks.slice(i, i + batchSize);
-          const res = await this.client.embedTexts(slice);
-          vectors.push(...res.vectors);
-        }
-
-        await this.store.upsertItemVectors({
-          itemKey: target.itemKey,
-          libraryID: target.libraryID,
-          contentHash: hash,
-          title,
-          model: cfg.model.trim(),
-          chunks: chunks.map((chunkStr, idx) => ({
-            chunkIndex: idx,
-            lang: detectLang(chunkStr),
-            text: chunkStr,
-            vector: vectors[idx],
-          })),
-        });
-        this.progress.succeeded += 1;
-      } catch (err: any) {
-        const errMsg = err?.message || String(err);
-        this.progress.failed += 1;
-        this.progress.lastError = errMsg;
-        await this.store.markItemFailed(target.itemKey, target.libraryID, "", title, errMsg);
-        if (err?.errorKind === "auth" || err?.errorKind === "forbidden" || err?.errorKind === "not_found") {
-          this.progress.state = "error";
+    const chunkSig = `c${cfg.chunkChars}o${cfg.chunkOverlap}m${cfg.maxChunksPerItem}`;
+    try {
+      for (const target of targets) {
+        if (this.abortRequested) {
+          this.progress.state = "idle";
+          this.progress.currentItemTitle = "";
+          this.progress.etaSeconds = null;
           return;
         }
+        await this.waitIfPaused();
+        if (this.abortRequested) {
+          this.progress.state = "idle";
+          return;
+        }
+
+        const item = await Zotero.Items.getByLibraryAndKeyAsync(target.libraryID, target.itemKey);
+        if (!item || item.deleted || !item.isRegularItem?.()) {
+          this.progress.skipped += 1;
+          this.progress.processed += 1;
+          continue;
+        }
+
+        const title = safeGetField(item, "title") || "(Untitled)";
+        this.progress.currentItemTitle = title;
+
+        try {
+          const { headerText, pdfs, hash } = await extractIndexableContent(item, chunkSig);
+          const prev = existingHashes.get(target.itemKey);
+          if (mode === "build" && prev && prev.status === "indexed" && prev.hash === hash) {
+            this.progress.skipped += 1;
+            this.progress.processed += 1;
+            continue;
+          }
+
+          const chunks = buildBudgetedChunks({
+            headerText,
+            pdfs,
+            chunkChars: cfg.chunkChars,
+            overlap: cfg.chunkOverlap,
+            maxChunks: cfg.maxChunksPerItem,
+          });
+          if (chunks.length === 0) {
+            this.progress.skipped += 1;
+            this.progress.processed += 1;
+            continue;
+          }
+
+          const batchSize = cfg.batchSize || 16;
+          const vectors: number[][] = [];
+          for (let i = 0; i < chunks.length; i += batchSize) {
+            const slice = chunks.slice(i, i + batchSize);
+            const res = await this.client.embedTexts(slice);
+            vectors.push(...res.vectors);
+          }
+
+          await this.store.upsertItemVectors({
+            itemKey: target.itemKey,
+            libraryID: target.libraryID,
+            contentHash: hash,
+            title,
+            model: cfg.model.trim(),
+            chunks: chunks.map((chunkStr, idx) => ({
+              chunkIndex: idx,
+              lang: detectLang(chunkStr),
+              text: chunkStr,
+              vector: vectors[idx],
+            })),
+          });
+          this.progress.succeeded += 1;
+        } catch (err: any) {
+          const errMsg = err?.message || String(err);
+          this.progress.failed += 1;
+          this.progress.lastError = errMsg;
+          await this.store.markItemFailed(target.itemKey, target.libraryID, "", title, errMsg);
+          if (err?.errorKind === "auth" || err?.errorKind === "forbidden" || err?.errorKind === "not_found") {
+            this.progress.state = "error";
+            return;
+          }
+        }
+
+        this.progress.processed += 1;
+        const elapsedSec = (Date.now() - tStart) / 1000;
+        const activeDone = this.progress.succeeded + this.progress.failed;
+        const remaining = this.progress.total - this.progress.processed;
+        if (activeDone > 0 && remaining > 0) {
+          this.progress.etaSeconds = Math.ceil((elapsedSec / activeDone) * remaining);
+        } else {
+          this.progress.etaSeconds = 0;
+        }
       }
 
-      this.progress.processed += 1;
-      const elapsedSec = (Date.now() - tStart) / 1000;
-      const activeDone = this.progress.succeeded + this.progress.failed;
-      const remaining = this.progress.total - this.progress.processed;
-      if (activeDone > 0 && remaining > 0) {
-        this.progress.etaSeconds = Math.ceil((elapsedSec / activeDone) * remaining);
-      } else {
-        this.progress.etaSeconds = 0;
+      this.progress.state = "completed";
+      this.progress.currentItemTitle = "";
+      this.progress.etaSeconds = 0;
+    } finally {
+      if (this.progress.succeeded > 0) {
+        await this.store.checkpoint();
       }
     }
-
-    this.progress.state = "completed";
-    this.progress.currentItemTitle = "";
-    this.progress.etaSeconds = 0;
   }
 }

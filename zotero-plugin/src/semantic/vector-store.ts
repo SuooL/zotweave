@@ -345,7 +345,7 @@ export class VectorStore {
   ): Promise<VectorSearchHit[]> {
     await this.ensureMemoryLoaded();
     const minScore = opts.minScore ?? 0.25;
-    const limit = Math.max(1, Math.min(opts.limit || 15, 100));
+    const limit = Math.max(1, Math.min(opts.limit || 15, 500));
 
     const byItem = new Map<string, VectorSearchHit>();
     for (const chunk of this.memoryChunks) {
@@ -389,6 +389,15 @@ export class VectorStore {
     return averageNormalizedVectors(chunks.map((c) => ({ bytes: c.bytes, scale: c.scale })));
   }
 
+  public async checkpoint(): Promise<void> {
+    if (!this.conn) return;
+    try {
+      await this.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)");
+    } catch {
+      // Ignore busy checkpoint
+    }
+  }
+
   public async getStats(): Promise<VectorStoreStats> {
     if (!this.conn) {
       return {
@@ -423,11 +432,13 @@ export class VectorStore {
     const storedModel = await this.getMeta("model");
     const storedDimsRaw = await this.getMeta("dimensions");
     let dbSizeBytes = 0;
-    try {
-      const stat = await IOUtils.stat(this.dbPath);
-      dbSizeBytes = Number(stat?.size) || 0;
-    } catch {
-      dbSizeBytes = 0;
+    for (const suffix of ["", "-wal", "-shm"]) {
+      try {
+        const stat = await IOUtils.stat(this.dbPath + suffix);
+        dbSizeBytes += Number(stat?.size) || 0;
+      } catch {
+        // Ignore missing WAL/SHM sidecars
+      }
     }
 
     return {

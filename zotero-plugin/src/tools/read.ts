@@ -1,3 +1,4 @@
+import { isSupplementaryPdf } from "../semantic/math";
 import type { ToolDefinition } from "../types";
 import { getItemTags, safeGetField, serializeItemDetailed } from "../utils/formatters";
 import { htmlToPlainText } from "../utils/markdown";
@@ -262,13 +263,20 @@ export function createReadTools(): ToolDefinition[] {
         if (!attachment && item.isRegularItem?.()) {
           const attIds: number[] = item.getAttachments?.() || [];
           const atts: any[] = attIds.length ? (await Zotero.Items.getAsync(attIds)) || [] : [];
-          const pdfAtt = atts.find(
+          const pdfAtts = atts.filter(
             (a) =>
               a &&
               !a.deleted &&
               (a.attachmentContentType === "application/pdf" ||
                 /\.pdf$/i.test(String(a.attachmentFilename || "")))
           );
+          // Prefer main paper PDF over supplementary material when no attachmentKey is specified
+          pdfAtts.sort(
+            (a, b) =>
+              Number(isSupplementaryPdf(String(a.attachmentFilename || ""), safeGetField(a, "title"))) -
+              Number(isSupplementaryPdf(String(b.attachmentFilename || ""), safeGetField(b, "title")))
+          );
+          const pdfAtt = pdfAtts[0] || null;
           const fallbackAtt = atts.find((a) => {
             if (!a || a.deleted) return false;
             const ct = String(a.attachmentContentType || "");
