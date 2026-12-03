@@ -4,6 +4,9 @@ import https from "node:https";
 export const DEFAULT_ZOTWEAVE_URL = "http://127.0.0.1:23121/mcp";
 export const CLIENT_PROTOCOL_VERSION = "2025-03-26";
 
+const keepAliveHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 8, keepAliveMsecs: 15000 });
+const keepAliveHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 8, keepAliveMsecs: 15000 });
+
 const WRITE_TOOL_NAMES = new Set([
   "zotweave_add_by_identifier",
   "zotweave_create_item",
@@ -51,6 +54,7 @@ export function rawHttpRequest(urlString, { method = "GET", headers = {}, body =
         method,
         headers: reqHeaders,
         timeout: timeoutMs,
+        agent: isHttps ? keepAliveHttpsAgent : keepAliveHttpAgent,
       },
       (res) => {
         const chunks = [];
@@ -90,7 +94,7 @@ export class ZotWeaveClient {
     this.token = String(options.token ?? process.env.ZOTWEAVE_TOKEN ?? "").trim();
     this.mode = String(options.mode || process.env.ZOTWEAVE_MODE || "readwrite").trim().toLowerCase();
     this.timeoutMs = Number(options.timeoutMs || process.env.ZOTWEAVE_TIMEOUT_MS || 30000);
-    this.clientInfo = options.clientInfo || { name: "zotweave-client", version: "0.1.0" };
+    this.clientInfo = options.clientInfo || { name: "zotweave-client", version: "0.0.1" };
     this.sessionId = null;
     this.nextId = 1;
     this.initialized = false;

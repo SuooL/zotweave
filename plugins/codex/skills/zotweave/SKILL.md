@@ -26,7 +26,11 @@ Always narrow before reading full text:
    - Returns compact metadata + `itemKey` + `citationKey` (Better BibTeX when installed) + `hasPdf`.
 3. **Full-text search when looking for methods, equations, datasets, or quotes inside PDFs**:
    - Call `zotweave_search_fulltext` — uses Zotero's native FTS5 full-text index and returns compact matching passages (`snippets`) instead of dumping whole PDFs.
-4. **Personal highlights & reading notes**:
+4. **Concept / cross-lingual semantic search (when semantic indexing is enabled)**:
+   - Call `zotweave_semantic_search` (supports `hybrid: true` RRF fusion combining Int8 semantic vectors with FTS5 full text) to discover conceptually related papers across languages even without exact keyword overlap.
+   - Call `zotweave_find_similar` with an `itemKey` to expand from a known anchor paper.
+   - Call `zotweave_semantic_status` to check index coverage/progress, or `zotweave_manage_index` to trigger incremental indexing (`build` / `index_item`).
+5. **Personal highlights & reading notes**:
    - Call `zotweave_search_annotations` across the library or `zotweave_get_annotations` for a specific `itemKey`.
    - **Preserve exact wording** when quoting the user's personal highlights or comments.
 

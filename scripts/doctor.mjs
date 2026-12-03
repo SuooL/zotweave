@@ -40,7 +40,7 @@ try {
   statusLine(
     true,
     "Zotero ZotWeave /health",
-    `v${health.pluginVersion} on Zotero ${health.zoteroVersion} (port=${health.port}, mode=${health.mode}, libs=${health.librariesCount}, BBT=${health.betterBibTeX})`
+    `v${health.pluginVersion} on Zotero ${health.zoteroVersion} (bind=${health.bindHost || "127.0.0.1"}:${health.port}, mode=${health.mode}, preset=${health.contentPreset || "standard"}, semantic=${Boolean(health.semanticEnabled)}, libs=${health.librariesCount})`
   );
   const tools = await client.listTools();
   statusLine(true, "Zotero ZotWeave /mcp", `Handshake OK — ${tools.length} tools exposed`);

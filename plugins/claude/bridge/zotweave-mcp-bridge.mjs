@@ -50,7 +50,7 @@ function parseCliArgs(argv) {
 const cliOpts = parseCliArgs(process.argv.slice(2));
 const client = new ZotWeaveClient({
   ...cliOpts,
-  clientInfo: { name: "zotweave-mcp-bridge", version: "0.1.0" },
+  clientInfo: { name: "zotweave-mcp-bridge", version: "0.0.1" },
 });
 
 function writeStdout(obj) {
@@ -100,7 +100,7 @@ async function handleMessage(msg) {
         result: {
           protocolVersion: requestedVersion,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "zotweave", version: "0.1.0" },
+          serverInfo: { name: "zotweave", version: "0.0.1" },
           instructions:
             "ZotWeave bridge is ready. Launch Zotero with the ZotWeave plugin enabled if tools report Zotero offline.",
         },
@@ -238,6 +238,9 @@ const rl = readline.createInterface({
   crlfDelay: Infinity,
 });
 
+// Process messages in arrival order and wait for all in-flight RPCs before exiting on EOF.
+let pending = Promise.resolve();
+
 rl.on("line", (line) => {
   const trimmed = line.trim();
   if (!trimmed) return;
@@ -252,23 +255,35 @@ rl.on("line", (line) => {
     });
     return;
   }
-  handleMessage(parsed).catch((err) => {
-    logErr(`Unhandled error: ${err?.stack || err}`);
-    if (parsed && parsed.id !== undefined) {
-      writeStdout({
-        jsonrpc: "2.0",
-        id: parsed.id,
-        error: { code: -32603, message: err?.message || String(err) },
-      });
-    }
-  });
+  pending = pending
+    .then(() => handleMessage(parsed))
+    .catch((err) => {
+      logErr(`Unhandled error: ${err?.stack || err}`);
+      if (parsed && parsed.id !== undefined) {
+        writeStdout({
+          jsonrpc: "2.0",
+          id: parsed.id,
+          error: { code: -32603, message: err?.message || String(err) },
+        });
+      }
+    });
 });
 
+let shuttingDown = false;
 async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try {
+    await pending;
+  } catch {
+    // Ignore
+  }
   await client.close();
   process.exit(0);
 }
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
-rl.on("close", shutdown);
+rl.on("close", () => {
+  shutdown().catch(() => process.exit(0));
+});

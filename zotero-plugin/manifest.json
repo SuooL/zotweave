@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "ZotWeave",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "Weave your local Zotero library into Antigravity, DeepSeek Harness, OpenAI Codex, and Claude via a native Streamable HTTP MCP server.",
   "homepage_url": "https://github.com/SuooL/zotweave",
   "author": "SuooL",
@@ -12,6 +12,7 @@
   "applications": {
     "zotero": {
       "id": "zotweave@suool.dev",
+      "update_url": "https://github.com/SuooL/zotweave/releases/latest/download/update.json",
       "strict_min_version": "7.0",
       "strict_max_version": "11.*"
     }

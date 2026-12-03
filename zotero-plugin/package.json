@@ -1,6 +1,6 @@
 {
   "name": "zotweave-zotero-plugin",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "description": "Self-built Zotero 7–10 XPI plugin hosting a strict Streamable HTTP MCP server",
