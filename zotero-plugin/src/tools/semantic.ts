@@ -52,6 +52,29 @@ export function createSemanticTools(getSemantic: () => SemanticService | null): 
         const minScore = typeof args.minScore === "number" ? args.minScore : 0.25;
         const useHybrid = args.hybrid !== undefined ? Boolean(args.hybrid) : ctx.config.semantic.hybridSearchDefault;
 
+        const hasYearFilter = yearFrom !== null || yearTo !== null;
+        const matchesYear = (item: any): boolean => {
+          if (!hasYearFilter) return true;
+          const yr = extractYear(safeGetField(item, "date"));
+          const yrNum = yr ? parseInt(yr, 10) : null;
+          if (yearFrom !== null && (yrNum === null || yrNum < yearFrom)) return false;
+          if (yearTo !== null && (yrNum === null || yrNum > yearTo)) return false;
+          return true;
+        };
+
+        const itemCache = new Map<string, any>();
+        const resolveItemCached = async (itemKey: string): Promise<any | null> => {
+          if (itemCache.has(itemKey)) return itemCache.get(itemKey);
+          try {
+            const it = await getItemByKey(itemKey, libraryID);
+            itemCache.set(itemKey, it);
+            return it;
+          } catch {
+            itemCache.set(itemKey, null);
+            return null;
+          }
+        };
+
         let allowedItemKeys: Set<string> | null = null;
         if (collectionKey) {
           const libForCol = libraryID ?? Zotero.Libraries.userLibraryID;
@@ -59,26 +82,51 @@ export function createSemanticTools(getSemantic: () => SemanticService | null): 
           if (!col) throw new Error(`Collection not found: '${collectionKey}'`);
           const childIds: number[] = col.getChildItems?.(true) || [];
           const childItems: any[] = await Zotero.Items.getAsync(childIds);
-          allowedItemKeys = new Set(childItems.filter(Boolean).map((it) => String(it.key)));
+          allowedItemKeys = new Set<string>();
+          for (const it of childItems) {
+            if (!it || it.deleted) continue;
+            if (!matchesYear(it)) continue;
+            const k = String(it.key);
+            allowedItemKeys.add(k);
+            itemCache.set(k, it);
+          }
         }
+
+        // Expand candidate pool when year filter is active outside a collection so Top-K never starves.
+        const candidateLimit =
+          hasYearFilter && !collectionKey
+            ? Math.min(500, Math.max(limit * 10, 250))
+            : useHybrid
+            ? Math.min(500, limit * 2)
+            : limit;
 
         const { hits, queryDimensions } = await svc.semanticSearch({
           query,
           libraryID,
           allowedItemKeys,
           minScore,
-          limit: useHybrid ? limit * 2 : limit,
+          limit: candidateLimit,
         });
 
         const hitMap = new Map(hits.map((h) => [h.itemKey, h]));
-        let orderedKeys = hits.map((h) => h.itemKey);
+        let semanticKeys: string[] = [];
+        for (const h of hits) {
+          if (hasYearFilter && !collectionKey) {
+            const it = await resolveItemCached(h.itemKey);
+            if (!it || !matchesYear(it)) continue;
+          }
+          semanticKeys.push(h.itemKey);
+        }
+
+        let orderedKeys = semanticKeys;
         const rrfMap = new Map<string, { score: number; semanticRank: number | null; lexicalRank: number | null }>();
 
         if (useHybrid && Zotero.Fulltext?.findItemsWithContent) {
           try {
             const ftsLib = libraryID ?? Zotero.Libraries.userLibraryID;
             const rawIds: number[] = (await Zotero.Fulltext.findItemsWithContent(query, ftsLib)) || [];
-            const ftsItems: any[] = await Zotero.Items.getAsync(rawIds.slice(0, limit * 3));
+            const ftsCap = hasYearFilter && !collectionKey ? Math.min(500, Math.max(limit * 10, 250)) : limit * 3;
+            const ftsItems: any[] = await Zotero.Items.getAsync(rawIds.slice(0, ftsCap));
             const lexicalKeys: string[] = [];
             const seen = new Set<string>();
             for (const it of ftsItems) {
@@ -87,12 +135,14 @@ export function createSemanticTools(getSemantic: () => SemanticService | null): 
               if (!parent || parent.deleted) continue;
               const k = String(parent.key);
               if (allowedItemKeys && !allowedItemKeys.has(k)) continue;
+              if (hasYearFilter && !collectionKey && !matchesYear(parent)) continue;
               if (!seen.has(k)) {
                 seen.add(k);
+                itemCache.set(k, parent);
                 lexicalKeys.push(k);
               }
             }
-            const fused = rrfFuse(orderedKeys, lexicalKeys);
+            const fused = rrfFuse(semanticKeys, lexicalKeys);
             orderedKeys = fused.map((f) => f.itemKey);
             for (const f of fused) {
               rrfMap.set(f.itemKey, {
@@ -109,16 +159,8 @@ export function createSemanticTools(getSemantic: () => SemanticService | null): 
         const results: Array<Record<string, unknown>> = [];
         for (const itemKey of orderedKeys) {
           if (results.length >= limit) break;
-          let item: any;
-          try {
-            item = await getItemByKey(itemKey, libraryID);
-          } catch {
-            continue;
-          }
-          const yr = extractYear(safeGetField(item, "date"));
-          const yrNum = yr ? parseInt(yr, 10) : null;
-          if (yearFrom !== null && (yrNum === null || yrNum < yearFrom)) continue;
-          if (yearTo !== null && (yrNum === null || yrNum > yearTo)) continue;
+          const item = await resolveItemCached(itemKey);
+          if (!item || !matchesYear(item)) continue;
 
           const vecHit = hitMap.get(itemKey);
           const fusedInfo = rrfMap.get(itemKey);

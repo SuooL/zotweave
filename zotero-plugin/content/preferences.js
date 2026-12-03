@@ -665,8 +665,8 @@
       bindSem("zw-rate-rpm", "rateLimitRpm", (v) => Math.max(0, parseInt(v || "0", 10) || 0));
       bindSem("zw-rate-tpm", "rateLimitTpm", (v) => Math.max(0, parseInt(v || "0", 10) || 0));
       bindSem("zw-cost-per-m", "costPerMillionTokens", (v) => Math.max(0, parseFloat(v || "0") || 0));
-      bindSem("zw-chunk-chars", "chunkChars", (v) => Math.max(200, Math.min(3000, parseInt(v || "700", 10) || 700)));
-      bindSem("zw-max-chunks", "maxChunksPerItem", (v) => Math.max(1, Math.min(100, parseInt(v || "24", 10) || 24)));
+      bindSem("zw-chunk-chars", "chunkChars", (v) => Math.max(200, Math.min(3000, parseInt(v || "1200", 10) || 1200)));
+      bindSem("zw-max-chunks", "maxChunksPerItem", (v) => Math.max(1, Math.min(200, parseInt(v || "50", 10) || 50)));
       bindSem("zw-db-path", "indexDbPath", (v) => String(v || "").trim());
       bindSem("zw-auto-index", "autoUpdateIndex", Boolean);
 

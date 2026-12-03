@@ -33,8 +33,8 @@ pref("extensions.zotweave.costPerMillionTokens", "0");
 
 // Vector Index & Auto-Update
 pref("extensions.zotweave.autoUpdateIndex", true);
-pref("extensions.zotweave.indexChunkChars", 700);
-pref("extensions.zotweave.indexChunkOverlap", 100);
-pref("extensions.zotweave.indexMaxChunksPerItem", 24);
+pref("extensions.zotweave.indexChunkChars", 1200);
+pref("extensions.zotweave.indexChunkOverlap", 150);
+pref("extensions.zotweave.indexMaxChunksPerItem", 50);
 pref("extensions.zotweave.indexDbPath", "");
 pref("extensions.zotweave.hybridSearchDefault", true);

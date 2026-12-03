@@ -4,14 +4,20 @@ import http from "node:http";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { renderLaunchdPlist } from "../scripts/embed-service.mjs";
 import { EmbeddingClient, resolveEmbeddingEndpoint } from "../zotero-plugin/src/semantic/embedding-client.ts";
 import {
+  buildBudgetedChunks,
+  buildPdfTextSignature,
   chunkText,
   cosineSimilarityInt8,
   detectLang,
+  isDuplicatePdfSignature,
+  isSupplementaryPdf,
   l2Normalize,
   quantizeInt8,
   rrfFuse,
+  stripReferencesSection,
 } from "../zotero-plugin/src/semantic/math.ts";
 import { McpHttpHandler } from "../zotero-plugin/src/server/mcp-handler.ts";
 import { resolveContentLimits } from "../zotero-plugin/src/types.ts";
@@ -455,4 +461,150 @@ test("preferences.xhtml and preferences.js have valid XML style block, DOM IDs, 
   const zhKeys = new Set([...zhBlock.matchAll(/^\s*([a-zA-Z0-9_]+):/gm)].map((m) => m[1]));
   assert.deepEqual(i18nKeys.filter((k) => !enKeys.has(k)), [], "Missing EN i18n keys");
   assert.deepEqual(i18nKeys.filter((k) => !zhKeys.has(k)), [], "Missing ZH i18n keys");
+});
+
+test("stripReferencesSection removes citation tails while preserving Methods/Appendix and avoiding false positives", () => {
+  const body = "Computational pathology foundation models generalize across diverse cohorts. ".repeat(60);
+  const refs = "1. Smith et al. (2023) Deep learning in histopathology. Nature Medicine.\n".repeat(20);
+
+  // 1. Standard paper with trailing References
+  const standardPaper = `${body}\n\nConclusion\nOur model improves survival prediction.\n\nReferences\n${refs}`;
+  const strippedStd = stripReferencesSection(standardPaper);
+  assert.match(strippedStd, /Our model improves survival prediction\./);
+  assert.doesNotMatch(strippedStd, /Smith et al\. \(2023\)/);
+
+  // 2. Nature-style paper: Main text -> References -> Methods -> References
+  const methods = "Online dataset preprocessing and slide tiling at 20x magnification. ".repeat(40);
+  const naturePaper = `${body}\n\nReferences\n${refs}\nMethods\n${methods}\n\nReferences\n${refs}`;
+  const strippedNature = stripReferencesSection(naturePaper);
+  assert.match(strippedNature, /Computational pathology foundation models/);
+  assert.match(strippedNature, /Online dataset preprocessing and slide tiling/);
+  assert.doesNotMatch(strippedNature, /Smith et al\. \(2023\)/);
+
+  // 3. Chinese paper with 参考文献
+  const zhBody = "多中心临床队列研究验证了病理大模型在预后预测中的稳定性与泛化能力。".repeat(90);
+  const zhRefs = "[1] 张三, 李四. 医学人工智能进展. 中华医学杂志, 2024.\n".repeat(20);
+  const strippedZh = stripReferencesSection(`${zhBody}\n\n参考文献\n${zhRefs}`);
+  assert.match(strippedZh, /多中心临床队列研究/);
+  assert.doesNotMatch(strippedZh, /中华医学杂志/);
+
+  // 4. Guard against short notes or early TOC mentions
+  const shortNote = "Short reading note.\nReferences\n1. A paper.";
+  assert.equal(stripReferencesSection(shortNote), shortNote);
+
+  const earlyHeading = `Table of Contents\nReferences\n${body}`;
+  assert.equal(stripReferencesSection(earlyHeading), earlyHeading);
+
+  // 5. Raised chunkText defaults and cap (>100 allowed up to 200)
+  const huge = "Sentence with clinical insight and genomic biomarker evidence. ".repeat(2500);
+  const defaultChunks = chunkText(huge);
+  assert.equal(defaultChunks.length, 50);
+  const wideChunks = chunkText(huge, 700, 100, 140);
+  assert.equal(wideChunks.length, 140);
+});
+
+test("renderLaunchdPlist produces valid escaped macOS launchd XML with configured args", () => {
+  const xml = renderLaunchdPlist({
+    pythonBin: "/opt/conda/bin/python3",
+    scriptPath: "/Users/test/zotweave/scripts/local-embed-server.py",
+    workingDir: "/Users/test/zotweave",
+    model: "BAAI/bge-m3",
+    port: 11435,
+    idleUnload: 600,
+  });
+  assert.match(xml, /<string>dev\.suool\.zotweave\.embed<\/string>/);
+  assert.match(xml, /<string>\/opt\/conda\/bin\/python3<\/string>/);
+  assert.match(xml, /<string>11435<\/string>/);
+  assert.match(xml, /<key>RunAtLoad<\/key>\s*<true\/>/);
+  assert.match(xml, /<key>KeepAlive<\/key>\s*<true\/>/);
+
+  // Default prefs.js uses updated 1200 / 150 / 50 chunking defaults
+  const prefs = fs.readFileSync(path.resolve(__dirname, "../zotero-plugin/prefs.js"), "utf8");
+  assert.match(prefs, /pref\("extensions\.zotweave\.indexChunkChars",\s*1200\);/);
+  assert.match(prefs, /pref\("extensions\.zotweave\.indexChunkOverlap",\s*150\);/);
+  assert.match(prefs, /pref\("extensions\.zotweave\.indexMaxChunksPerItem",\s*50\);/);
+});
+
+test("multi-PDF supplementary classification, deduplication, and budgeted chunking", () => {
+  // Real publisher supplementary PDF names
+  for (const name of [
+    "41746_2025_2027_MOESM1_ESM.pdf",
+    "science.aec6129_sm.pdf",
+    "mmc1.pdf",
+    "mmc2.pdf",
+    "poi240002supp1_prod_1711576728.17775.pdf",
+    "djab215_supplementary_data.pdf",
+    "10.1038s41746-026-02684-5-si.pdf",
+    "DS_JCO.21.02010.pdf",
+    "论文补充材料.pdf",
+  ]) {
+    assert.equal(isSupplementaryPdf(name), true, `Expected supplementary: ${name}`);
+  }
+  assert.equal(isSupplementaryPdf("file123.pdf", "Supplementary Information"), true);
+
+  // Main paper PDF names must NOT trigger false positives
+  for (const name of [
+    "s41591-025-03916-z.pdf",
+    "1-s2.0-S1361841526004214-main.pdf",
+    "science.aec6129.pdf",
+    "Decision support system for pathology.pdf",
+    "Immune suppression in smart cohorts.pdf",
+    "Yan 等 - 2025 - PathOrchestra.pdf",
+  ]) {
+    assert.equal(isSupplementaryPdf(name, "Full Text PDF"), false, `Unexpected false positive: ${name}`);
+  }
+
+  // Deduplication detects duplicate copies while keeping distinct supplementary PDF
+  const mainBody = "Main paper content describing multi-center computational pathology validation. ".repeat(400);
+  const suppBody = "Supplementary table S1 cohort demographics and ablation hyperparameter grids. ".repeat(350);
+  const sigMain1 = buildPdfTextSignature(mainBody);
+  const sigMain2 = buildPdfTextSignature(`  ${mainBody}\n`);
+  const sigSupp = buildPdfTextSignature(suppBody);
+  assert.equal(isDuplicatePdfSignature(sigMain2, [sigMain1]), true);
+  assert.equal(isDuplicatePdfSignature(sigSupp, [sigMain1]), false);
+
+  // Case 1: Both main and supp are long -> supp gets guaranteed reserve (~25%) with attachmentKey tag
+  const bothLong = buildBudgetedChunks({
+    headerText: "Title: PathOrchestra\nAbstract: Foundation model.\n\nNotes:\nKey highlight.",
+    pdfs: [
+      { label: "main.pdf", attachmentKey: "MAIN1", isSupplementary: false, text: mainBody.repeat(3) },
+      { label: "41746_MOESM1_ESM.pdf", attachmentKey: "SUPP1", isSupplementary: true, text: suppBody.repeat(3) },
+    ],
+    chunkChars: 1200,
+    overlap: 150,
+    maxChunks: 50,
+  });
+  assert.equal(bothLong.length, 50);
+  const suppChunks1 = bothLong.filter((c) => c.startsWith("[Supplementary: 41746_MOESM1_ESM.pdf | attachmentKey=SUPP1]"));
+  assert.ok(suppChunks1.length >= 10 && suppChunks1.length <= 15, `Expected ~12 supp chunks, got ${suppChunks1.length}`);
+
+  // Case 2: Short main + long supp -> unused main budget flows to supp
+  const shortMain = buildBudgetedChunks({
+    headerText: "Title: Short Paper",
+    pdfs: [
+      { label: "main.pdf", attachmentKey: "MAIN2", isSupplementary: false, text: "Brief report. ".repeat(150) },
+      { label: "mmc1.pdf", attachmentKey: "SUPP2", isSupplementary: true, text: suppBody.repeat(3) },
+    ],
+    chunkChars: 1200,
+    overlap: 150,
+    maxChunks: 40,
+  });
+  assert.equal(shortMain.length, 40);
+  const suppChunks2 = shortMain.filter((c) => c.startsWith("[Supplementary: mmc1.pdf | attachmentKey=SUPP2]"));
+  assert.ok(suppChunks2.length >= 30, `Expected unused main quota to flow to supp, got ${suppChunks2.length}`);
+
+  // Case 3: Long main + short supp -> unused supp reserve flows back to main
+  const shortSupp = buildBudgetedChunks({
+    headerText: "Title: Long Paper",
+    pdfs: [
+      { label: "main.pdf", attachmentKey: "MAIN3", isSupplementary: false, text: mainBody.repeat(3) },
+      { label: "mmc1.pdf", attachmentKey: "SUPP3", isSupplementary: true, text: "Short supplementary note with cohort count N=120." },
+    ],
+    chunkChars: 1200,
+    overlap: 150,
+    maxChunks: 40,
+  });
+  assert.equal(shortSupp.length, 40);
+  const suppChunks3 = shortSupp.filter((c) => c.startsWith("[Supplementary:"));
+  assert.equal(suppChunks3.length, 1);
 });

@@ -106,14 +106,83 @@ export function detectLang(text: string): "zh" | "en" {
   return cjk / Math.max(sample.length, 1) >= 0.12 ? "zh" : "en";
 }
 
+const REF_HEADING_RE =
+  /^(?:#{1,4}\s*)?(?:(?:\d{1,2}|[IVX]{1,4}|[一二三四五六七八九十]{1,3})\s*[.、)\]]\s*|\d{1,2}\s+)?(?:references|bibliography|works\s+cited|literature\s+cited|reference\s+list|参考文献|主要参考文献|参考书目)\s*[:：]?\s*$/i;
+
+const POST_REF_SECTION_RE =
+  /^(?:#{1,4}\s*)?(?:(?:[A-Z]|\d{1,2}|[IVX]{1,4}|[一二三四五六七八九十]{1,3})\s*[.、)\]]\s*)?(?:methods|online\s+methods|star\s+methods|materials\s+and\s+methods|experimental\s+(?:section|procedures)|appendi(?:x|ces)(?:\s+[A-Z0-9].{0,40})?|supplementary\s+(?:information|materials?|methods|notes?|tables?|figures?)|extended\s+data|附录(?:\s*[A-Z0-9一二三四五六七八九十].{0,30})?|补充材料)\s*[:：]?\s*$/i;
+
+/**
+ * Strip trailing academic References / Bibliography sections from extracted PDF body text
+ * to eliminate citation-list noise and save vector chunks, while preserving post-reference
+ * Methods / Appendix / Supplementary sections (common in Nature/Science/ML papers).
+ */
+export function stripReferencesSection(rawText: string): string {
+  let text = String(rawText || "").replace(/\r\n/g, "\n");
+  if (text.length < 2500) return text;
+
+  // At most 2 passes (e.g., Main References before Online Methods + Methods References at EOF).
+  for (let pass = 0; pass < 2; pass += 1) {
+    const minOffset = Math.max(1500, Math.floor(text.length * 0.42));
+    const lines = text.split("\n");
+    let offset = 0;
+    let refStart = -1;
+    let refHeadingEnd = -1;
+
+    for (const line of lines) {
+      const lineLen = line.length;
+      const trimmed = line.trim();
+      if (offset >= minOffset && trimmed.length > 0 && trimmed.length <= 48 && REF_HEADING_RE.test(trimmed)) {
+        refStart = offset;
+        refHeadingEnd = offset + lineLen;
+        break;
+      }
+      offset += lineLen + 1;
+    }
+
+    if (refStart < 0) break;
+    const tailLen = text.length - refHeadingEnd;
+    if (tailLen < 300) break;
+
+    // Look for a legitimate major section after the reference list (e.g., Online Methods / Appendix).
+    let resumeOffset = -1;
+    let scanOffset = 0;
+    for (const line of lines) {
+      const lineLen = line.length;
+      if (scanOffset >= refHeadingEnd + 300) {
+        const trimmed = line.trim();
+        if (trimmed.length > 0 && trimmed.length <= 64 && POST_REF_SECTION_RE.test(trimmed)) {
+          resumeOffset = scanOffset;
+          break;
+        }
+      }
+      scanOffset += lineLen + 1;
+    }
+
+    const removedLen = (resumeOffset > 0 ? resumeOffset : text.length) - refStart;
+    const remainingLen = text.length - removedLen;
+    // Safety guard: never drop more than 70% of the paper or leave <1200 chars.
+    if (remainingLen < 1200 || removedLen > text.length * 0.7) {
+      break;
+    }
+
+    text =
+      resumeOffset > 0
+        ? `${text.slice(0, refStart).trimEnd()}\n\n${text.slice(resumeOffset).trimStart()}`
+        : text.slice(0, refStart).trimEnd();
+  }
+
+  return text;
+}
+
 /**
  * Sentence/paragraph-aware chunker supporting both Latin and CJK punctuation.
  */
 export function chunkText(
   rawText: string,
-  chunkChars = 700,
-  overlap = 100,
-  maxChunks = 24
+  chunkChars = 1200,
+  overlap = 150,
+  maxChunks = 50
 ): string[] {
   const clean = String(rawText || "")
     .replace(/\r\n/g, "\n")
@@ -124,7 +193,7 @@ export function chunkText(
 
   const target = Math.max(200, Math.min(chunkChars, 3000));
   const stepOverlap = Math.max(0, Math.min(overlap, Math.floor(target / 2)));
-  const cap = Math.max(1, Math.min(maxChunks, 100));
+  const cap = Math.max(1, Math.min(maxChunks, 200));
 
   if (clean.length <= target) {
     return [clean];
@@ -164,6 +233,159 @@ export function chunkText(
   }
 
   return chunks;
+}
+
+const SUPP_FILENAME_RE =
+  /(?:(?:^|[_\-\s.])(?:moesm\d*|esm\d*|mmc\d+|appendix|appendices|extended[_\-\s.]data|sapp)(?:[_\-\s.\d]|$)|(?:[_\-\s.])(?:si|sm\d*)(?:[_\-\s.]|$)|^ds[_\-\s.]|data[_\-\s.]supplement|supplementary|supplemental|\bsupplement(?![a-z])|supp(?:\d+|(?=$|[_\-\s.]))|(?:补充材料|补充信息|补充数据|附加材料|附录))/i;
+
+const SUPP_TITLE_RE =
+  /(?:supplementary|supplemental|\bsupplement(?![a-z])|supporting\s+information|extended\s+data|data\s+supplement|\bappendix\b|补充材料|补充信息|补充数据|附加材料|附录)/i;
+
+/**
+ * Identify whether a PDF attachment is Supplementary Material / Appendix / Extended Data
+ * across major publishers (Nature MOESM/ESM, Science _sm, Cell/Elsevier mmc, JAMA supp1,
+ * JCO DS_, Oxford supplementary_data, -si, and Chinese 补充材料/附录) while avoiding false
+ * positives on main-paper titles containing words like "support" or "suppression".
+ */
+export function isSupplementaryPdf(filename: string, title = ""): boolean {
+  const base = String(filename || "")
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.pdf$/i, "")
+    .trim();
+  if (base && SUPP_FILENAME_RE.test(base)) return true;
+
+  const cleanTitle = String(title || "").trim();
+  if (cleanTitle && !/^full\s*text\s*pdf$/i.test(cleanTitle) && SUPP_TITLE_RE.test(cleanTitle)) {
+    return true;
+  }
+  return false;
+}
+
+export interface PdfTextSignature {
+  length: number;
+  headHash: string;
+  midHash: string;
+}
+
+export function buildPdfTextSignature(text: string): PdfTextSignature {
+  const norm = String(text || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const len = norm.length;
+  if (len < 120) {
+    const h = fastHash(norm);
+    return { length: len, headHash: h, midHash: h };
+  }
+  const headStart = Math.min(Math.floor(len * 0.05), Math.max(0, len - 320));
+  const midStart = Math.min(Math.floor(len * 0.5), Math.max(0, len - 320));
+  return {
+    length: len,
+    headHash: fastHash(norm.slice(headStart, headStart + 320)),
+    midHash: fastHash(norm.slice(midStart, midStart + 320)),
+  };
+}
+
+/**
+ * Detect near-identical duplicate PDF attachments attached to the same Zotero item
+ * (e.g., publisher original + Zotero-renamed copy of the exact same paper).
+ */
+export function isDuplicatePdfSignature(sig: PdfTextSignature, seen: PdfTextSignature[]): boolean {
+  if (sig.length === 0) return true;
+  for (const prev of seen) {
+    const ratio = Math.min(sig.length, prev.length) / Math.max(sig.length, prev.length, 1);
+    if (ratio >= 0.85 && (sig.headHash === prev.headHash || sig.midHash === prev.midHash)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface BudgetedPdfInput {
+  label: string;
+  attachmentKey?: string;
+  isSupplementary: boolean;
+  text: string;
+}
+
+/**
+ * Allocate chunk budget fairly across (1) Metadata + Notes + Highlights (highest priority),
+ * (2) Main PDF(s), and (3) Supplementary PDF(s) with two-way work-stealing so supplementary
+ * material gets a guaranteed reserve (~25%) when present while single-PDF papers use 100%.
+ */
+export function buildBudgetedChunks(params: {
+  headerText: string;
+  pdfs: BudgetedPdfInput[];
+  chunkChars?: number;
+  overlap?: number;
+  maxChunks?: number;
+}): string[] {
+  const chunkChars = Math.max(200, Math.min(params.chunkChars ?? 1200, 3000));
+  const overlap = Math.max(0, Math.min(params.overlap ?? 150, Math.floor(chunkChars / 2)));
+  const cap = Math.max(1, Math.min(params.maxChunks ?? 50, 200));
+
+  const validPdfs = (params.pdfs || []).filter((p) => String(p.text || "").trim().length > 0);
+  const headerCap = validPdfs.length === 0 ? cap : Math.min(cap, Math.max(4, Math.floor(cap * 0.4)));
+  const headerChunks = params.headerText?.trim()
+    ? chunkText(params.headerText, chunkChars, overlap, headerCap)
+    : [];
+
+  const remaining = cap - headerChunks.length;
+  if (remaining <= 0 || validPdfs.length === 0) {
+    return headerChunks;
+  }
+
+  let mainPdfs = validPdfs.filter((p) => !p.isSupplementary);
+  let suppPdfs = validPdfs.filter((p) => p.isSupplementary);
+  if (mainPdfs.length === 0) {
+    mainPdfs = suppPdfs;
+    suppPdfs = [];
+  }
+
+  const chunkGroup = (group: BudgetedPdfInput[], maxCount: number, tagSupp: boolean): string[] => {
+    if (maxCount <= 0 || group.length === 0) return [];
+    const out: string[] = [];
+    const perPdfMin = Math.max(1, Math.floor(maxCount / group.length));
+    const perDocChunks = group.map((p) => {
+      const prefix = tagSupp
+        ? `[Supplementary: ${p.label}${p.attachmentKey ? ` | attachmentKey=${p.attachmentKey}` : ""}]\n`
+        : group.length > 1
+        ? `[Attachment: ${p.label}]\n`
+        : "";
+      const bodyLimit = Math.max(200, chunkChars - prefix.length);
+      const raw = chunkText(p.text, bodyLimit, Math.min(overlap, Math.floor(bodyLimit / 2)), maxCount);
+      return prefix ? raw.map((c) => `${prefix}${c}`) : raw;
+    });
+
+    // Round-robin fair allocation: guarantee each doc its share, then fill remaining sequentially
+    const takes = perDocChunks.map((arr) => Math.min(arr.length, perPdfMin));
+    let used = takes.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < perDocChunks.length && used < maxCount; i += 1) {
+      const extra = Math.min(perDocChunks[i].length - takes[i], maxCount - used);
+      takes[i] += extra;
+      used += extra;
+    }
+    for (let i = 0; i < perDocChunks.length; i += 1) {
+      out.push(...perDocChunks[i].slice(0, takes[i]));
+    }
+    return out.slice(0, maxCount);
+  };
+
+  if (suppPdfs.length === 0) {
+    return [...headerChunks, ...chunkGroup(mainPdfs, remaining, false)];
+  }
+
+  const allMainChunks = chunkGroup(mainPdfs, remaining, false);
+  const allSuppChunks = chunkGroup(suppPdfs, remaining, true);
+
+  // Two-way work-stealing: reserve ~25% (min 4 chunks when remaining >= 8) for supplementary PDFs
+  const suppReserve =
+    remaining >= 8
+      ? Math.min(Math.max(4, Math.round(remaining * 0.25)), remaining - 4)
+      : Math.max(1, Math.floor(remaining / 3));
+
+  const suppMin = Math.min(allSuppChunks.length, suppReserve);
+  const mainTake = Math.min(allMainChunks.length, remaining - suppMin);
+  const suppTake = Math.min(allSuppChunks.length, remaining - mainTake);
+
+  return [...headerChunks, ...allMainChunks.slice(0, mainTake), ...allSuppChunks.slice(0, suppTake)];
 }
 
 /**
