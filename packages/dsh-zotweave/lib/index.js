@@ -1,10 +1,29 @@
 import Schema from "@deepseek-ai/schemastery";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { DEFAULT_ZOTWEAVE_URL, ZotWeaveClient } from "./client.mjs";
+import { createDshActivityTracker, extractMcpText, parseToolPayload } from "./activity.mjs";
+import { registerRpcRoutes } from "./rpc.mjs";
 
 export const name = "dsh-zotweave";
 
-export const inject = ["tools", "systemPrompt"];
+export const PLUGIN_VERSION = "0.0.3";
+
+/** Only `tools` is strictly required so headless, tui, web, and desktop profiles all mount cleanly. */
+export const inject = ["tools"];
+
+const DEFAULT_CONFIG = {
+  endpoint: DEFAULT_ZOTWEAVE_URL,
+  mode: "readwrite",
+  token: "",
+  timeoutMs: 30000,
+  enableLibrary: true,
+  enableSearch: true,
+  enableRead: true,
+  enableCitation: true,
+  enableSemantic: true,
+  enableWrite: true,
+  enableTrash: false,
+};
 
 export const Config = Schema.object({
   endpoint: Schema.string()
@@ -26,7 +45,9 @@ export const Config = Schema.object({
   enableSemantic: Schema.boolean().default(true).description("Register Int8 semantic search, similarity, status, and index management tools."),
   enableWrite: Schema.boolean().default(true).description("Register DOI import, item/tag/note/collection write tools."),
   enableTrash: Schema.boolean().default(false).description("Register recoverable trash tool (disabled by default)."),
-});
+})
+  .default(DEFAULT_CONFIG)
+  .volatile();
 
 /**
  * Canonical ZotWeave tool catalog mapped to DeepSeek Harness defineTool() schema.
@@ -352,43 +373,116 @@ function isGroupEnabled(group, config) {
   return false;
 }
 
-function extractMcpText(result) {
-  if (!result) return "";
-  if (Array.isArray(result.content)) {
-    return result.content
-      .map((c) => (c && typeof c.text === "string" ? c.text : JSON.stringify(c)))
-      .join("\n");
-  }
-  return typeof result === "string" ? result : JSON.stringify(result, null, 2);
+function normalizeConfig(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  return {
+    endpoint: String(src.endpoint || process.env.ZOTWEAVE_URL || DEFAULT_ZOTWEAVE_URL).trim() || DEFAULT_ZOTWEAVE_URL,
+    mode: src.mode === "readonly" || (!src.mode && process.env.ZOTWEAVE_MODE === "readonly") ? "readonly" : "readwrite",
+    token: String(src.token ?? process.env.ZOTWEAVE_TOKEN ?? ""),
+    timeoutMs: Math.max(3000, Number(src.timeoutMs) || 30000),
+    enableLibrary: src.enableLibrary ?? true,
+    enableSearch: src.enableSearch ?? true,
+    enableRead: src.enableRead ?? true,
+    enableCitation: src.enableCitation ?? true,
+    enableSemantic: src.enableSemantic ?? true,
+    enableWrite: src.enableWrite ?? true,
+    enableTrash: src.enableTrash ?? false,
+  };
+}
+
+function ok(value) {
+  return { ok: true, value };
+}
+
+function fail(code, message) {
+  return {
+    ok: false,
+    error: {
+      code,
+      message: message instanceof Error ? message.message : String(message),
+      details: {},
+    },
+  };
 }
 
 export function apply(ctx, rawConfig = {}) {
-  const config = {
-    endpoint: rawConfig.endpoint || process.env.ZOTWEAVE_URL || DEFAULT_ZOTWEAVE_URL,
-    mode: rawConfig.mode || process.env.ZOTWEAVE_MODE || "readwrite",
-    token: rawConfig.token ?? process.env.ZOTWEAVE_TOKEN ?? "",
-    timeoutMs: rawConfig.timeoutMs || 30000,
-    enableLibrary: rawConfig.enableLibrary ?? true,
-    enableSearch: rawConfig.enableSearch ?? true,
-    enableRead: rawConfig.enableRead ?? true,
-    enableCitation: rawConfig.enableCitation ?? true,
-    enableSemantic: rawConfig.enableSemantic ?? true,
-    enableWrite: rawConfig.enableWrite ?? true,
-    enableTrash: rawConfig.enableTrash ?? false,
-  };
+  const readRawConfig = () => (typeof rawConfig?.get === "function" ? rawConfig.get() : rawConfig);
+  const activity = createDshActivityTracker(30);
 
-  const client = new ZotWeaveClient({
-    endpoint: config.endpoint,
-    mode: config.mode,
-    token: config.token,
-    timeoutMs: config.timeoutMs,
-    clientInfo: { name: "dsh-zotweave", version: "0.0.2" },
-  });
+  let config = normalizeConfig(readRawConfig());
+  let client = null;
+  let activeTools = [];
+  let toolDisposers = [];
 
-  const activeTools = ZOTWEAVE_DSH_TOOLS.filter((t) => isGroupEnabled(t.group, config));
+  function buildClient(cfg) {
+    return new ZotWeaveClient({
+      endpoint: cfg.endpoint,
+      mode: cfg.mode,
+      token: cfg.token,
+      timeoutMs: cfg.timeoutMs,
+      clientInfo: { name: "dsh-zotweave", version: PLUGIN_VERSION },
+    });
+  }
 
-  ctx.effect(() => {
-    const unregisters = [];
+  async function callWithRetry(toolName, toolArgs, source = "agent") {
+    const t0 = Date.now();
+    let res;
+    try {
+      res = await client.callTool(toolName, toolArgs || {});
+    } catch (firstErr) {
+      if (client) {
+        client.sessionId = null;
+        client.initialized = false;
+      }
+      try {
+        res = await client.callTool(toolName, toolArgs || {});
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        activity.record({
+          toolName,
+          toolArgs,
+          result: null,
+          durationMs: Date.now() - t0,
+          isError: true,
+          source,
+          errorMessage: msg,
+        });
+        throw err;
+      }
+    }
+    const text = extractMcpText(res);
+    const isErr = Boolean(res?.isError);
+    activity.record({
+      toolName,
+      toolArgs,
+      result: res,
+      durationMs: Date.now() - t0,
+      isError: isErr,
+      source,
+      errorMessage: isErr ? text : "",
+    });
+    return { res, text, isErr };
+  }
+
+  function disposeTools() {
+    for (const dispose of toolDisposers) {
+      try {
+        dispose();
+      } catch {
+        // Ignore
+      }
+    }
+    toolDisposers = [];
+  }
+
+  function mountTools() {
+    disposeTools();
+    const prevClient = client;
+    client = buildClient(config);
+    if (prevClient) {
+      prevClient.close().catch(() => {});
+    }
+    activeTools = ZOTWEAVE_DSH_TOOLS.filter((t) => isGroupEnabled(t.group, config));
     for (const spec of activeTools) {
       const def = defineTool({
         name: spec.name,
@@ -400,36 +494,203 @@ export function apply(ctx, rawConfig = {}) {
         },
         isConcurrencySafe: () => spec.readOnly,
         async execute(args) {
-          const res = await client.callTool(spec.name, args || {});
-          const text = extractMcpText(res);
-          if (res?.isError) {
+          const { text, isErr } = await callWithRetry(spec.name, args || {}, "agent");
+          if (isErr) {
             throw new Error(text || `ZotWeave tool '${spec.name}' returned an error`);
           }
           return text;
         },
       });
-      unregisters.push(ctx.tools.register(def));
+      toolDisposers.push(ctx.tools.register(def));
+    }
+  }
+
+  async function buildStatusPayload() {
+    let health = null;
+    let offlineError = null;
+    try {
+      health = await client.health();
+    } catch (err) {
+      offlineError = err instanceof Error ? err.message : String(err);
     }
 
-    return () => {
-      for (const unregister of unregisters) {
+    let semanticStatus = null;
+    if (health) {
+      try {
+        const res = await client.callTool("zotweave_semantic_status", {});
+        semanticStatus = parseToolPayload(res);
+      } catch {
+        semanticStatus = null;
+      }
+    }
+
+    return {
+      pluginVersion: PLUGIN_VERSION,
+      zoteroOnline: Boolean(health),
+      offlineError,
+      health,
+      semanticStatus,
+      activeToolCount: activeTools.length,
+      activeTools: activeTools.map((t) => ({ name: t.name, group: t.group, readOnly: t.readOnly })),
+      config: {
+        endpoint: config.endpoint,
+        mode: config.mode,
+        hasToken: Boolean(config.token),
+        timeoutMs: config.timeoutMs,
+        enableLibrary: config.enableLibrary,
+        enableSearch: config.enableSearch,
+        enableRead: config.enableRead,
+        enableCitation: config.enableCitation,
+        enableSemantic: config.enableSemantic,
+        enableWrite: config.enableWrite,
+        enableTrash: config.enableTrash,
+      },
+      activity: activity.snapshot(),
+    };
+  }
+
+  async function handleRpc(endpoint, payload = {}) {
+    switch (endpoint) {
+      case "status": {
+        return ok(await buildStatusPayload());
+      }
+      case "search": {
+        const query = String(payload?.query || "").trim();
+        if (!query) return fail("invalid-argument", "Search query cannot be empty.");
+        const searchMode = String(payload?.mode || "hybrid");
+        const limit = Math.min(Math.max(Number(payload?.limit) || 12, 1), 30);
+        let toolName = "zotweave_semantic_search";
+        let toolArgs = { query, hybrid: true, limit };
+        if (searchMode === "semantic") {
+          toolName = "zotweave_semantic_search";
+          toolArgs = { query, hybrid: false, limit };
+        } else if (searchMode === "fulltext") {
+          toolName = "zotweave_search_fulltext";
+          toolArgs = { query, limit };
+        } else if (searchMode === "metadata") {
+          toolName = "zotweave_search";
+          toolArgs = { query, limit };
+        }
+        const t0 = Date.now();
         try {
-          unregister();
-        } catch {
-          // Ignore
+          const { res, text, isErr } = await callWithRetry(toolName, toolArgs, "ui");
+          if (isErr) return fail("upstream-error", text || "Zotero search failed.");
+          const parsed = parseToolPayload(res) || {};
+          const items = Array.isArray(parsed.results)
+            ? parsed.results
+            : Array.isArray(parsed.items)
+              ? parsed.items
+              : [];
+          return ok({
+            mode: searchMode,
+            query,
+            durationMs: Date.now() - t0,
+            count: items.length,
+            results: items,
+          });
+        } catch (err) {
+          return fail("zotero-offline", err);
         }
       }
-      client.close().catch(() => {});
-    };
-  });
+      case "index": {
+        const action = String(payload?.action || "").trim();
+        const allowed = new Set(["build", "retry_failed", "pause", "resume", "abort"]);
+        if (!allowed.has(action)) {
+          return fail("invalid-argument", `Unsupported index action: ${action}`);
+        }
+        if (config.mode === "readonly") {
+          return fail("readonly-mode", "Cannot manage semantic index while ZotWeave is in readonly mode.");
+        }
+        try {
+          const { res, text, isErr } = await callWithRetry("zotweave_manage_index", { action }, "ui");
+          if (isErr) return fail("upstream-error", text || "Index action failed.");
+          return ok({
+            action,
+            result: parseToolPayload(res) || { message: text },
+          });
+        } catch (err) {
+          return fail("zotero-offline", err);
+        }
+      }
+      case "export": {
+        const itemKey = String(payload?.itemKey || "").trim();
+        if (!itemKey) return fail("invalid-argument", "itemKey is required.");
+        const format = String(payload?.format || "bibtex");
+        try {
+          const { res, text, isErr } = await callWithRetry(
+            "zotweave_export_citation",
+            { itemKeys: [itemKey], format },
+            "ui"
+          );
+          if (isErr) return fail("upstream-error", text || "Citation export failed.");
+          const parsed = parseToolPayload(res);
+          const citation = parsed?.citation || parsed?.bibtex || parsed?.text || text;
+          return ok({ itemKey, format, citation: String(citation || "") });
+        } catch (err) {
+          return fail("zotero-offline", err);
+        }
+      }
+      case "clear-activity": {
+        activity.clear();
+        return ok({ activity: activity.snapshot() });
+      }
+      default:
+        return fail("internal", `dsh-zotweave: unknown endpoint ${JSON.stringify(endpoint)}`);
+    }
+  }
 
-  if (ctx.systemPrompt?.section) {
+  ctx.effect(() => {
+    mountTools();
+    const unwatch =
+      typeof ctx.on === "function"
+        ? ctx.on("loader/volatile-update", () => {
+            config = normalizeConfig(readRawConfig());
+            mountTools();
+          })
+        : null;
+    return () => {
+      if (typeof unwatch === "function") unwatch();
+      disposeTools();
+      if (client) {
+        client.close().catch(() => {});
+        client = null;
+      }
+    };
+  }, "dsh-zotweave: tools lifecycle");
+
+  if (typeof ctx.inject === "function") {
+    ctx.inject(["settings"], (settingsCtx) => {
+      if (typeof settingsCtx.settings?.configure === "function") {
+        settingsCtx.effect(() => settingsCtx.settings.configure({ auto: false }, ctx.fiber));
+      }
+    });
+
+    ctx.inject(["systemPrompt"], (promptCtx) => {
+      if (typeof promptCtx.systemPrompt?.section === "function") {
+        promptCtx.effect(() =>
+          promptCtx.systemPrompt.section({
+            name: "plugin:dsh-zotweave",
+            order: 650,
+            text: () =>
+              "ZotWeave tools (`zotweave_*`) connect directly to the user's local Zotero library. " +
+              "Start with `zotweave_search`, `zotweave_semantic_search`, or `zotweave_search_fulltext` before reading PDFs via paged `zotweave_read_content`. " +
+              "Prefer `zotweave_add_by_identifier` for DOI/arXiv/PMID/ISBN imports, preserve exact highlight wording from `zotweave_get_annotations`, " +
+              "and confirm with the user before bulk metadata/tag edits or trashing items.",
+          })
+        );
+      }
+    });
+
+    ctx.inject(["connection"], (connectionCtx) => {
+      connectionCtx.effect(() => registerRpcRoutes(connectionCtx.connection, handleRpc));
+    });
+  } else if (ctx.systemPrompt?.section) {
     ctx.systemPrompt.section({
       name: "plugin:dsh-zotweave",
       order: 650,
       text: () =>
         "ZotWeave tools (`zotweave_*`) connect directly to the user's local Zotero library. " +
-        "Start with `zotweave_search` or `zotweave_search_fulltext` before reading PDFs via paged `zotweave_read_content`. " +
+        "Start with `zotweave_search`, `zotweave_semantic_search`, or `zotweave_search_fulltext` before reading PDFs via paged `zotweave_read_content`. " +
         "Prefer `zotweave_add_by_identifier` for DOI/arXiv/PMID/ISBN imports, preserve exact highlight wording from `zotweave_get_annotations`, " +
         "and confirm with the user before bulk metadata/tag edits or trashing items.",
     });

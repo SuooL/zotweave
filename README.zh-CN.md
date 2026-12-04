@@ -6,7 +6,9 @@
 
 <p align="center">
   <strong>将本地 Zotero 文献库无缝织入每一个 AI Agent。</strong><br />
-  <a href="./README.md">English</a> | 简体中文
+  <a href="./README.md">English</a> | 简体中文 ·
+  <a href="./docs/user-guide.zh-CN.md">完整安装与手动配置指南</a> ·
+  <a href="./CHANGELOG.md">更新日志</a>
 </p>
 
 **ZotWeave** 是一套 100% 开源、完全自包含的全栈套件，无需任何外部云端依赖，即可将你的本地 **Zotero 7–10** 文献库直接接入 **Antigravity**、**DeepSeek Harness (`dsh`)**、**OpenAI Codex** 与 **Claude Code / Desktop**。
@@ -34,7 +36,7 @@
      - **项目/会话文献统计与实时调用流**：自动追踪每次检索、精读、引文导出与写笔记记录，按文献去重展示并支持自定义项目与 Zotero 合集绑定。
      - **Zotero 交互检索台与详情抽屉**：零对话 Token 直接切换 混合 RRF / 语义 / FTS5 / 元数据 检索，预览摘要、主/副 PDF 标记、原文高亮批注与 BibTeX，支持一键 **在 Zotero 中打开**、**附加到对话**、**让 Agent 精读**。
      - **索引与健康监控**：实时展示 Zotero `/health` 与本地 Int8 索引进度、体积、Token 用量，支持直接点击增量构建 / 重试失败 / 暂停 / 继续。
-   - **DeepSeek Harness (`dsh`)**（`packages/dsh-zotweave/`）：原生 Cordis 插件，通过 `@deepseek-ai/dsh-tools` 直接注册工具，无需额外桥接子进程，兼容 `desktop` / `web` / `headless`。
+   - **DeepSeek Harness (`dsh`)**（`packages/dsh-zotweave/`）：官方标准 DSH 插件包（支持 `dsh plugin add` 原生安装与插件页管理），内置图标、中英双语元数据、23 个零子进程 `@deepseek-ai/dsh-tools` 原生工具，以及 **DSH 原生设置与检索卡片**（`desktop` / `web` 下实时展示 Zotero 状态、本会话调用统计、语义索引操作、快速文献检索与一键复制 BibTeX，配置热重载无需重启），同时兼容 `headless` / `tui`。
    - **OpenAI Codex**（`plugins/codex/`）：原生 Codex 插件包与 `~/.codex/config.toml` 自动配置脚本。
    - **Claude Code & Claude Desktop**（`plugins/claude/`）：原生 Claude 插件包与本地 Stdio 桥接器。
 
@@ -82,28 +84,40 @@
 
 ## 快速开始
 
+> 需要**全平台手动安装步骤**（Windows/macOS/Linux 路径、离线安装、Claude Desktop、Cursor/Cherry Studio、局域网跨机远程访问与常见问题排错）？请阅读 **[完整安装、手动配置与使用指南](./docs/user-guide.zh-CN.md)**。
+
+### Release 预构建产物一览
+
+可直接从 [GitHub Releases](https://github.com/SuooL/zotweave/releases) 按需下载（免编译）：
+
+| 产物文件 | 对应端 | 安装方式 |
+| :--- | :--- | :--- |
+| `zotweave-0.0.3.xpi` / `zotweave.xpi` | **Zotero 7–10** *（必需，先装它）* | **工具 → 插件 → 从文件安装插件...** |
+| `zotweave-antigravity.zip` | **Antigravity**（含 ZotWeave Live 界面） | 解压至 `~/.gemini/config/plugins/zotweave/` |
+| `dsh-zotweave.tgz` | **DeepSeek Harness (`dsh`)**（含原生卡片） | `dsh plugin --profile desktop add <下载链接>` |
+
 ### 第 1 步：安装 Zotero 插件（`.xpi`）
 
-从 [GitHub Releases](https://github.com/SuooL/zotweave/releases) 直接下载 `zotweave-0.0.2.xpi`，或从源码构建：
+从 [GitHub Releases](https://github.com/SuooL/zotweave/releases) 直接下载 `zotweave-0.0.3.xpi`（或 `zotweave.xpi`），或从源码构建：
 
 ```bash
-cd zotero-plugin && npm ci && cd ..
-cd packages/live-ui && npm ci && cd ../..
+(cd zotero-plugin && npm ci)
+(cd packages/live-ui && npm ci)
 npm run build
 ```
 
-构建产物位于 `zotero-plugin/dist/zotweave-0.0.2.xpi`（以及 `zotweave.xpi`）：
+构建产物位于 `zotero-plugin/dist/zotweave-0.0.3.xpi`（以及 `zotweave.xpi`）：
 
 1. 打开 **Zotero 7 / 8 / 9 / 10**。
-2. 进入 **工具 → 插件**，点击右上角齿轮 → **从文件安装插件...**，选择 `zotweave-0.0.2.xpi`（或 `zotweave.xpi`）。
-3. 打开 **Zotero 设置 → ZotWeave**，确认顶部状态胶囊显示 **`127.0.0.1:23121`**。
+2. 进入 **工具 → 插件**，点击右上角齿轮 → **从文件安装插件...**，选择 `zotweave-0.0.3.xpi`（或 `zotweave.xpi`）。
+3. 打开 **Zotero 设置 → ZotWeave**，确认顶部状态胶囊显示 **`127.0.0.1:23121`**，或终端执行 `curl --noproxy '*' http://127.0.0.1:23121/health` 验证。
 
 > **从其他 Zotero MCP 插件迁移？**  
 > ZotWeave 默认使用 `23121` 端口，可与旧插件（如 `23120`）并行验证，确认无误后再卸载旧插件。
 
 ### 第 2 步：（可选）启动本地 Apple MPS / CUDA 向量服务
 
-如果你希望零云端费用、免装 Ollama 直接运行中英跨语言语义检索（`BAAI/bge-m3`）：
+如果你希望零云端费用、免装 Ollama 直接运行中英跨语言语义检索（`BAAI/bge-m3`，依赖 `pip install torch transformers fastapi uvicorn`）：
 
 ```bash
 # 前台直接启动（默认监听 11435，空闲 600 秒自动卸载模型释放显存/内存）
@@ -114,55 +128,72 @@ npm run embed:service:install
 npm run embed:service:status
 ```
 
-随后在 **Zotero 设置 → ZotWeave → 语义与 API** 中点击 **`Local MPS (bge-m3)`** 快捷标签（`http://127.0.0.1:11435/v1`），点「测试连接」，再到「索引与统计」点击「构建增量索引」。
+随后在 **Zotero 设置 → ZotWeave → 语义与 API** 中点击 **`Local MPS (bge-m3)`** 快捷标签（`http://127.0.0.1:11435/v1`），点「测试连接」，再到「索引与统计」点击「构建增量索引」。*（同样支持 Ollama `11434` 及 SiliconFlow/OpenAI/vLLM，详见 [完整使用指南](./docs/user-guide.zh-CN.md#3-第-2-步可选配置本地或云端语义检索)。）*
 
 ### 第 3 步：安装并对接 AI 客户端插件
 
-在 Zotero 端 `.xpi` 正常运行于 `127.0.0.1:23121` 后，即可安装对应 AI 客户端插件完成对接。仓库中 `plugins/` 已预构建包含 **ZotWeave Live** 界面与零依赖桥接器，**客户端对接无需执行 `npm install` 或重新构建**。
+在 Zotero 端 `.xpi` 正常运行于 `127.0.0.1:23121` 后，即可安装对应 AI 客户端插件完成对接。Release 与仓库中已预构建 **ZotWeave Live** 与 **DSH 原生卡片**，**客户端对接无需执行 `npm install` 或重新构建**。
 
 #### Antigravity（推荐：原生插件 + ZotWeave Live 交互界面）
 
-- **方式 A — 一行命令自动安装（推荐，macOS 下自动写入 `node` 绝对路径）：**
+- **自动安装（macOS 下自动写入 `node` 绝对路径）：**
   ```bash
-  git clone https://github.com/SuooL/zotweave.git
-  cd zotweave
+  git clone https://github.com/SuooL/zotweave.git && cd zotweave
   node scripts/install.mjs --target antigravity
   ```
-- **方式 B — 直接下载 Release 压缩包（免 `git clone`）：**
-  1. 从 [GitHub Releases](https://github.com/SuooL/zotweave/releases) 下载 `zotweave-antigravity-0.0.2.zip`。
-  2. 解压到 `~/.gemini/config/plugins/zotweave/`（请确保 `node` 在系统 PATH 中；Apple Silicon macOS 若 GUI 找不到 `node`，可将 `mcp_config.json` 中的 `"command"` 改为 `/opt/homebrew/bin/node`）。
+- **手动安装（免 `git clone`）：**
+  1. 从 [GitHub Releases](https://github.com/SuooL/zotweave/releases) 下载 `zotweave-antigravity.zip` 并解压到 `~/.gemini/config/plugins/zotweave/`（Windows 为 `%USERPROFILE%\.gemini\config\plugins\zotweave\`）。
+  2. Apple Silicon macOS 若 GUI 找不到 `node`，将 `mcp_config.json` 中的 `"command"` 改为 `"/opt/homebrew/bin/node"`。
 
-安装后 Antigravity 会自动发现并热加载插件，无需重启：
-- **左侧全局边栏**：点击 **`ZotWeave Live`** 一级入口打开全页文献看板、Zotero 实时检索台与索引监控。
-- **当前会话右侧边栏**：点右侧 `+` 菜单选择 **`ZotWeave Live`**，即可实时查看本项目触达文献，并使用 **「附加到对话」** / **「让 Agent 精读」**。
-- **插件管理与卸载**：在 **Customizations → Plugins → Installed → `ZotWeave`** 中可随时启停或查看详情；重跑 `node scripts/install.mjs --target antigravity` 即升级，加 `--uninstall` 即卸载。
+安装后 Antigravity 自动热加载，无需重启：从**左侧全局边栏**或会话右侧 **`+` → `ZotWeave Live`** 打开交互界面。
 
-#### DeepSeek Harness (`dsh`)、OpenAI Codex 与 Claude Code
+#### DeepSeek Harness (`dsh`)（官方原生插件包 + 内置状态/检索卡片）
+
+- **从 GitHub Releases 一行命令安装（免 `git clone`）：**
+  ```bash
+  # 按需安装到 desktop / web / headless 对应 profile
+  dsh plugin --profile desktop add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
+  dsh plugin --profile web add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
+  dsh plugin --profile headless add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
+  ```
+  安装后重启 DeepSeek Harness，在左侧 **「插件」** 页面打开 **`ZotWeave（Zotero 文献助手）`** 开关即可（或在 `~/.dsh/profiles/<profile>/package.json` 的 `dsh.profile.bundles` 中添加 `"dsh-zotweave"`）。
+- **从本地仓库一键安装并自动启用所有已有 profile：**
+  ```bash
+  node scripts/install.mjs --target dsh --dsh-profile desktop,web,headless
+  ```
+- **手动/离线安装与 Windows 桌面端命令**：参见 [packages/dsh-zotweave/README.md](./packages/dsh-zotweave/README.md) 或 [完整安装指南](./docs/user-guide.zh-CN.md#42-deepseek-harness-dsh含原生设置与检索卡片)。
+
+#### OpenAI Codex、Claude Code / Desktop 与其他 MCP 客户端
 
 ```bash
-# DeepSeek Harness（原生 Cordis 插件）
-node scripts/install.mjs --target dsh --dsh-profile headless,desktop
-
-# OpenAI Codex（Skill + ~/.codex/config.toml）
+# OpenAI Codex（自动配置 Skill + ~/.codex/config.toml）
 node scripts/install.mjs --target codex
 
-# Claude Code（Skill + claude mcp add）
+# Claude Code（自动配置 Skill + claude mcp add）
 node scripts/install.mjs --target claude
 
-# 或一次性安装全部 4 端
-node scripts/install.mjs --target all --dsh-profile headless,desktop
+# Claude Code 纯 HTTP 一行手动直连（无需下载任何文件）
+claude mcp add --scope user --transport http zotweave http://127.0.0.1:23121/mcp
 
-# 自定义端口、Bearer Token 或只读模式
-node scripts/install.mjs --target antigravity,codex --url http://127.0.0.1:23121/mcp --mode readwrite
+# 或一次性安装全部 4 端（支持 --url / --mode / --token / --uninstall）
+node scripts/install.mjs --target all --dsh-profile desktop,web,headless
 ```
 
-### 第 4 步：一键体检与测试
+手动配置 **Codex `config.toml`**、**Claude Desktop `claude_desktop_config.json`**、**Cursor / Windsurf / Cherry Studio** 以及**局域网跨机远程对接**，请参见 [完整安装与手动配置指南](./docs/user-guide.zh-CN.md#4-第-3-步接入你的-ai-客户端自动安装--手动安装)。
+
+### 第 4 步：体检验证与快速上手
 
 ```bash
 npm run doctor
 npm test
 npm run test:live   # 需本地运行 Zotero 且已安装 ZotWeave .xpi
 ```
+
+安装完成后，可以直接对你的 AI Agent 说：
+- 「用混合语义检索查一下我 Zotero 里 2023 年后关于多模态病理基础模型的文献，总结前 5 篇。」
+- 「查看文献 `ABCD1234` 的我之前的 PDF 高亮批注，再读主论文第 4–6 页的消融实验。」
+- 「把 DOI `10.1038/s41586-024-07441-w` 导入『Foundation Models』合集，打上 `to-read` 标签并写入一篇 Markdown 阅读笔记。」
+- 「导出『Spatial』合集中前 3 篇文献的 BibTeX 引文。」
 
 ---
 

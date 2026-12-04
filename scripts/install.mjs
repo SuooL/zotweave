@@ -24,6 +24,23 @@ function resolveStableNodeBin() {
   return process.execPath;
 }
 
+function resolveDshBin() {
+  for (const candidate of [
+    "/usr/local/bin/dsh",
+    "/opt/homebrew/bin/dsh",
+    "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",
+  ]) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return "dsh";
+}
+
+function detectExistingDshProfiles() {
+  const candidates = ["desktop", "web", "headless"];
+  const found = candidates.filter((p) => fs.existsSync(path.join(home, ".dsh/profiles", p)));
+  return found.length > 0 ? found : ["headless"];
+}
+
 function parseArgs(argv) {
   const opts = {
     targets: [],
@@ -31,9 +48,10 @@ function parseArgs(argv) {
     mode: process.env.ZOTWEAVE_MODE || "readwrite",
     token: process.env.ZOTWEAVE_TOKEN || "",
     transport: "bridge", // "bridge" | "http"
-    dshProfiles: ["headless"],
+    dshProfiles: null,
     uninstall: false,
     nodeBin: resolveStableNodeBin(),
+    dshBin: resolveDshBin(),
   };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -63,6 +81,9 @@ function parseArgs(argv) {
   }
   if (opts.targets.includes("all")) {
     opts.targets = ["antigravity", "dsh", "codex", "claude"];
+  }
+  if (!opts.dshProfiles) {
+    opts.dshProfiles = detectExistingDshProfiles();
   }
   return opts;
 }
@@ -186,46 +207,89 @@ function installDsh(opts) {
   const pkgDir = path.join(root, "packages/dsh-zotweave");
   const startMarker = "# >>> zotweave-managed >>>";
   const endMarker = "# <<< zotweave-managed <<<";
+  const isCustomConfig =
+    opts.url !== "http://127.0.0.1:23121/mcp" || opts.mode !== "readwrite" || Boolean(opts.token);
 
   for (const profile of opts.dshProfiles) {
     const profileDir = path.join(home, ".dsh/profiles", profile);
+    const profilePkgPath = path.join(profileDir, "package.json");
     const patchPath = path.join(profileDir, "cordis.patch.yml");
     const nodeModulesTarget = path.join(profileDir, "node_modules/dsh-zotweave");
 
-    if (!fs.existsSync(profileDir)) {
+    if (!fs.existsSync(profileDir) || !fs.existsSync(profilePkgPath)) {
       console.warn(`[dsh] Profile directory does not exist, skipping: ${profileDir}`);
       continue;
     }
 
     if (opts.uninstall) {
+      try {
+        execFileSync(opts.dshBin, ["plugin", "--profile", profile, "remove", "dsh-zotweave"], {
+          stdio: "inherit",
+        });
+      } catch {
+        // Ignore if not managed by pnpm yet
+      }
       fs.rmSync(nodeModulesTarget, { recursive: true, force: true });
+
+      const profilePkg = JSON.parse(fs.readFileSync(profilePkgPath, "utf8"));
+      if (Array.isArray(profilePkg?.dsh?.profile?.bundles)) {
+        profilePkg.dsh.profile.bundles = profilePkg.dsh.profile.bundles.filter((b) => b !== "dsh-zotweave");
+        fs.writeFileSync(profilePkgPath, JSON.stringify(profilePkg, null, 2) + "\n");
+      }
+
       if (fs.existsSync(patchPath)) {
         const existing = fs.readFileSync(patchPath, "utf8");
         fs.writeFileSync(patchPath, replaceManagedBlock(existing, startMarker, endMarker, ""));
       }
-      console.log(`[dsh:${profile}] Removed dsh-zotweave link and cordis.patch.yml entry.`);
+      console.log(`[dsh:${profile}] Uninstalled dsh-zotweave bundle plugin.`);
       continue;
     }
 
-    // Copy package cleanly into profile's node_modules so Node ESM resolves host @deepseek-ai/* peers reliably
-    copyDir(pkgDir, nodeModulesTarget);
-
-    // Append managed insert entry into cordis.patch.yml (Cordis patch requires `- insert:` for new entries)
-    const yamlLines = [
-      "- insert:",
-      "    - id: zotweave",
-      '      name: "dsh-zotweave"',
-      "      config:",
-      `        endpoint: ${JSON.stringify(opts.url)}`,
-      `        mode: ${JSON.stringify(opts.mode)}`,
-    ];
-    if (opts.token) {
-      yamlLines.push(`        token: ${JSON.stringify(opts.token)}`);
+    // Remove legacy unmanaged node_modules/dsh-zotweave directory before official pnpm add
+    const prePkg = JSON.parse(fs.readFileSync(profilePkgPath, "utf8"));
+    if (!prePkg?.dependencies?.["dsh-zotweave"] && fs.existsSync(nodeModulesTarget)) {
+      fs.rmSync(nodeModulesTarget, { recursive: true, force: true });
     }
 
-    const existing = fs.existsSync(patchPath) ? fs.readFileSync(patchPath, "utf8") : "";
-    fs.writeFileSync(patchPath, replaceManagedBlock(existing, startMarker, endMarker, yamlLines.join("\n")));
-    console.log(`[dsh:${profile}] Installed ${pkgDir} -> ${nodeModulesTarget} and configured ${patchPath}`);
+    // Install as an official DSH bundle plugin via `dsh plugin --profile <name> add file:<pkgDir>`
+    execFileSync(opts.dshBin, ["plugin", "--profile", profile, "add", `file:${pkgDir}`], {
+      stdio: "inherit",
+    });
+
+    // Enable the bundle in profile package.json (`dsh.profile.bundles`)
+    const profilePkg = JSON.parse(fs.readFileSync(profilePkgPath, "utf8"));
+    profilePkg.dsh ??= {};
+    profilePkg.dsh.profile ??= {};
+    if (!Array.isArray(profilePkg.dsh.profile.bundles)) {
+      profilePkg.dsh.profile.bundles = [];
+    }
+    if (!profilePkg.dsh.profile.bundles.includes("dsh-zotweave")) {
+      profilePkg.dsh.profile.bundles.push("dsh-zotweave");
+      fs.writeFileSync(profilePkgPath, JSON.stringify(profilePkg, null, 2) + "\n");
+    }
+
+    // Migrate away from legacy `- insert:` block (bundle's own cordis.patch.yml now inserts `id: zotweave`).
+    // Only write an id-targeted override when non-default URL/mode/token was explicitly supplied.
+    const existingPatch = fs.existsSync(patchPath) ? fs.readFileSync(patchPath, "utf8") : "";
+    let overrideBlock = "";
+    if (isCustomConfig) {
+      const yamlLines = [
+        "- id: zotweave",
+        '  name: "dsh-zotweave"',
+        "  config:",
+        `    endpoint: ${JSON.stringify(opts.url)}`,
+        `    mode: ${JSON.stringify(opts.mode)}`,
+      ];
+      if (opts.token) {
+        yamlLines.push(`    token: ${JSON.stringify(opts.token)}`);
+      }
+      overrideBlock = yamlLines.join("\n");
+    }
+    if (existingPatch || overrideBlock) {
+      fs.writeFileSync(patchPath, replaceManagedBlock(existingPatch, startMarker, endMarker, overrideBlock));
+    }
+
+    console.log(`[dsh:${profile}] Installed & enabled official DSH bundle plugin 'dsh-zotweave'`);
   }
 }
 

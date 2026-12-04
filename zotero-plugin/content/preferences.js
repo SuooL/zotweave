@@ -316,15 +316,20 @@
         : base;
     }
     if (client === "dsh") {
+      const endpoint = cfg.allowRemote ? `http://${host}:${cfg.port}/mcp` : localUrl;
       const lines = [
-        "- insert:",
-        "    - id: zotweave",
-        '      name: "dsh-zotweave"',
-        "      config:",
-        `        endpoint: ${JSON.stringify(cfg.allowRemote ? `http://${host}:${cfg.port}/mcp` : localUrl)}`,
-        `        mode: ${JSON.stringify(cfg.mode)}`,
+        "# 1. Install official DSH plugin (desktop / web / headless):",
+        "dsh plugin --profile desktop add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz",
+        "# Or from local repo: node scripts/install.mjs --target dsh --dsh-profile desktop,web,headless",
+        "",
+        "# 2. Optional cordis.patch.yml override (or configure live in DSH Plugins -> ZotWeave):",
+        "- id: zotweave",
+        '  name: "dsh-zotweave"',
+        "  config:",
+        `    endpoint: ${JSON.stringify(endpoint)}`,
+        `    mode: ${JSON.stringify(cfg.mode)}`,
       ];
-      if (token) lines.push(`        token: ${JSON.stringify(token)}`);
+      if (token) lines.push(`    token: ${JSON.stringify(token)}`);
       return lines.join("\n");
     }
     if (client === "claude") {

@@ -1,6 +1,6 @@
 {
   "name": "@zotweave/mcp-bridge",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "type": "module",
   "description": "Zero-dependency Stdio <-> Streamable HTTP MCP bridge for ZotWeave",
   "license": "MIT",

@@ -12,7 +12,7 @@ const buildDir = path.join(pluginRoot, "build");
 const distDir = path.join(pluginRoot, "dist");
 
 const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, "manifest.json"), "utf8"));
-const version = manifest.version || "0.0.2";
+const version = manifest.version || "0.0.3";
 
 fs.rmSync(buildDir, { recursive: true, force: true });
 fs.mkdirSync(path.join(buildDir, "content"), { recursive: true });

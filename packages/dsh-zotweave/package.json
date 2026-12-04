@@ -1,15 +1,32 @@
 {
   "name": "dsh-zotweave",
-  "version": "0.0.2",
-  "description": "Native DeepSeek Harness (dsh) Cordis plugin for ZotWeave: fast Zotero search, FTS5 full-text search, paged PDF reading, Better BibTeX/CSL citations, and safe library writes.",
+  "version": "0.0.3",
+  "engines": {
+    "dsh": ">=0.2.0-rc.1 <0.3.0"
+  },
+  "description": "Native DeepSeek Harness (dsh) plugin for ZotWeave: fast Zotero 7–10 hybrid semantic/FTS5 search, paged PDF reading, Better BibTeX/CSL citations, safe library writes, and a live DSH status & search card.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SuooL/zotweave.git",
+    "directory": "packages/dsh-zotweave"
+  },
+  "homepage": "https://github.com/SuooL/zotweave#readme",
+  "bugs": "https://github.com/SuooL/zotweave/issues",
+  "icon": "./icon.svg",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
-    "./package.json": "./package.json"
+    "./client": "./lib/client-ui.js",
+    "./icon.svg": "./icon.svg",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "files": [
+    "icon.svg",
+    "locale/*.json",
     "lib",
     "cordis.patch.yml",
     "README.md"
@@ -17,17 +34,17 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
-    }
-  },
-  "peerDependencies": {
-    "@deepseek-ai/cordis": ">=4.0.0",
-    "@deepseek-ai/dsh-system-prompt": ">=0.2.0-rc.1",
-    "@deepseek-ai/dsh-tools": ">=0.2.0-rc.1",
-    "@deepseek-ai/schemastery": ">=3.15.0"
-  },
-  "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-system-prompt": {
-      "optional": true
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
     }
   }
 }
