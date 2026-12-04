@@ -29,8 +29,11 @@
      - **多 PDF 正文/补充材料感知与去重**：精准区分主论文与主流期刊补充材料（Nature `MOESM`/`_ESM`、Science `_sm`、Cell/Elsevier `mmc`、JAMA `supp`、JCO `DS_`、`-si`、中文 `补充材料/附录`），基于文本指纹自动跳过重复 PDF 副本，并为补充材料预留 ~25% 双向弹性块配额（默认 `1200` 字符 / `150` 重叠 / 单篇 `50` 块）。
    - **混合召回 + 后台自动同步**：语义向量与 Zotero 原生 FTS5 全文通过 RRF 融合；文献、笔记、PDF 高亮变更后 3 秒防抖自动增量更新。
 
-3. **四端 AI 客户端原生适配（`plugins/` & `packages/`）**
-   - **Antigravity**（`plugins/antigravity/`）：原生插件包，含 `plugin.json`、`mcp_config.json`、`SKILL.md`、`rules/AGENTS.md` 与零依赖 Stdio↔HTTP 桥接器。
+3. **四端 AI 客户端原生适配 & ZotWeave Live 前端界面（`plugins/` & `packages/`）**
+   - **Antigravity（`plugins/antigravity/` + `packages/live-ui/`）**：原生插件包，内含 MCP 桥接器、`SKILL.md`、`rules/AGENTS.md` 以及内置的 **ZotWeave Live** MCP App 交互面板（左侧全局边栏一级入口 + 会话右侧边栏）：
+     - **项目/会话文献统计与实时调用流**：自动追踪每次检索、精读、引文导出与写笔记记录，按文献去重展示并支持自定义项目与 Zotero 合集绑定。
+     - **Zotero 交互检索台与详情抽屉**：零对话 Token 直接切换 混合 RRF / 语义 / FTS5 / 元数据 检索，预览摘要、主/副 PDF 标记、原文高亮批注与 BibTeX，支持一键 **在 Zotero 中打开**、**附加到对话**、**让 Agent 精读**。
+     - **索引与健康监控**：实时展示 Zotero `/health` 与本地 Int8 索引进度、体积、Token 用量，支持直接点击增量构建 / 重试失败 / 暂停 / 继续。
    - **DeepSeek Harness (`dsh`)**（`packages/dsh-zotweave/`）：原生 Cordis 插件，通过 `@deepseek-ai/dsh-tools` 直接注册工具，无需额外桥接子进程，兼容 `desktop` / `web` / `headless`。
    - **OpenAI Codex**（`plugins/codex/`）：原生 Codex 插件包与 `~/.codex/config.toml` 自动配置脚本。
    - **Claude Code & Claude Desktop**（`plugins/claude/`）：原生 Claude 插件包与本地 Stdio 桥接器。
@@ -81,17 +84,18 @@
 
 ### 第 1 步：安装 Zotero 插件（`.xpi`）
 
-从 [GitHub Releases](https://github.com/SuooL/zotweave/releases) 直接下载 `zotweave-0.0.1.xpi`，或从源码构建：
+从 [GitHub Releases](https://github.com/SuooL/zotweave/releases) 直接下载 `zotweave-0.0.2.xpi`，或从源码构建：
 
 ```bash
 cd zotero-plugin && npm ci && cd ..
+cd packages/live-ui && npm ci && cd ../..
 npm run build
 ```
 
-构建产物位于 `zotero-plugin/dist/zotweave-0.0.1.xpi`（以及 `zotweave.xpi`）：
+构建产物位于 `zotero-plugin/dist/zotweave-0.0.2.xpi`（以及 `zotweave.xpi`）：
 
 1. 打开 **Zotero 7 / 8 / 9 / 10**。
-2. 进入 **工具 → 插件**，点击右上角齿轮 → **从文件安装插件...**，选择 `zotweave.xpi`。
+2. 进入 **工具 → 插件**，点击右上角齿轮 → **从文件安装插件...**，选择 `zotweave-0.0.2.xpi`（或 `zotweave.xpi`）。
 3. 打开 **Zotero 设置 → ZotWeave**，确认顶部状态胶囊显示 **`127.0.0.1:23121`**。
 
 > **从其他 Zotero MCP 插件迁移？**  
@@ -112,16 +116,43 @@ npm run embed:service:status
 
 随后在 **Zotero 设置 → ZotWeave → 语义与 API** 中点击 **`Local MPS (bge-m3)`** 快捷标签（`http://127.0.0.1:11435/v1`），点「测试连接」，再到「索引与统计」点击「构建增量索引」。
 
-### 第 3 步：一键安装 AI 客户端适配
+### 第 3 步：安装并对接 AI 客户端插件
+
+在 Zotero 端 `.xpi` 正常运行于 `127.0.0.1:23121` 后，即可安装对应 AI 客户端插件完成对接。仓库中 `plugins/` 已预构建包含 **ZotWeave Live** 界面与零依赖桥接器，**客户端对接无需执行 `npm install` 或重新构建**。
+
+#### Antigravity（推荐：原生插件 + ZotWeave Live 交互界面）
+
+- **方式 A — 一行命令自动安装（推荐，macOS 下自动写入 `node` 绝对路径）：**
+  ```bash
+  git clone https://github.com/SuooL/zotweave.git
+  cd zotweave
+  node scripts/install.mjs --target antigravity
+  ```
+- **方式 B — 直接下载 Release 压缩包（免 `git clone`）：**
+  1. 从 [GitHub Releases](https://github.com/SuooL/zotweave/releases) 下载 `zotweave-antigravity-0.0.2.zip`。
+  2. 解压到 `~/.gemini/config/plugins/zotweave/`（请确保 `node` 在系统 PATH 中；Apple Silicon macOS 若 GUI 找不到 `node`，可将 `mcp_config.json` 中的 `"command"` 改为 `/opt/homebrew/bin/node`）。
+
+安装后 Antigravity 会自动发现并热加载插件，无需重启：
+- **左侧全局边栏**：点击 **`ZotWeave Live`** 一级入口打开全页文献看板、Zotero 实时检索台与索引监控。
+- **当前会话右侧边栏**：点右侧 `+` 菜单选择 **`ZotWeave Live`**，即可实时查看本项目触达文献，并使用 **「附加到对话」** / **「让 Agent 精读」**。
+- **插件管理与卸载**：在 **Customizations → Plugins → Installed → `ZotWeave`** 中可随时启停或查看详情；重跑 `node scripts/install.mjs --target antigravity` 即升级，加 `--uninstall` 即卸载。
+
+#### DeepSeek Harness (`dsh`)、OpenAI Codex 与 Claude Code
 
 ```bash
-# 安装到 Antigravity、DeepSeek Harness (dsh) 与 OpenAI Codex
-node scripts/install.mjs --target antigravity,dsh,codex --dsh-profile headless,desktop
+# DeepSeek Harness（原生 Cordis 插件）
+node scripts/install.mjs --target dsh --dsh-profile headless,desktop
 
-# 或一次性安装全部 4 端（含 Claude Code）
-node scripts/install.mjs --target all
+# OpenAI Codex（Skill + ~/.codex/config.toml）
+node scripts/install.mjs --target codex
 
-# 自定义端口或只读模式
+# Claude Code（Skill + claude mcp add）
+node scripts/install.mjs --target claude
+
+# 或一次性安装全部 4 端
+node scripts/install.mjs --target all --dsh-profile headless,desktop
+
+# 自定义端口、Bearer Token 或只读模式
 node scripts/install.mjs --target antigravity,codex --url http://127.0.0.1:23121/mcp --mode readwrite
 ```
 
