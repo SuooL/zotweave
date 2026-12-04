@@ -26,7 +26,7 @@ const VALID_PRESETS = new Set<ContentPreset>(["minimal", "preview", "standard", 
 
 export class ZotWeaveAddon {
   public id = "zotweave@suool.dev";
-  public version = "0.0.2";
+  public version = "0.0.3";
   public rootURI = "";
 
   private tools: ToolDefinition[] = [];

@@ -168,7 +168,7 @@ const I18N = {
   },
 };
 
-const app = new App({ name: "ZotWeave Live", version: "0.0.2" }, {});
+const app = new App({ name: "ZotWeave Live", version: "0.0.3" }, {});
 
 let lang: "en" | "zh" = "zh";
 let activeTab: TabKey = "papers";

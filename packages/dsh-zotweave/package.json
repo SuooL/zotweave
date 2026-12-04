@@ -1,6 +1,6 @@
 {
   "name": "dsh-zotweave",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "engines": {
     "dsh": ">=0.2.0-rc.1 <0.3.0"
   },
