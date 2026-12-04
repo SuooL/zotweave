@@ -3,7 +3,9 @@
     "zotweave": {
       "command": "node",
       "args": [
-        "${PLUGIN_ROOT}/bridge/zotweave-mcp-bridge.mjs"
+        "${PLUGIN_ROOT}/bridge/zotweave-mcp-bridge.mjs",
+        "--enable-ui",
+        "--data-dir=${PLUGIN_DATA}"
       ],
       "env": {
         "ZOTWEAVE_URL": "http://127.0.0.1:23121/mcp"

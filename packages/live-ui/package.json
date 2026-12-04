@@ -1,0 +1,17 @@
+{
+  "name": "zotweave-live-ui",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Self-contained Antigravity MCP App frontend (ZotWeave Live) bundled with @modelcontextprotocol/ext-apps and esbuild.",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build-ui.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
