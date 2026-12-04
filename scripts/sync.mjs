@@ -38,7 +38,8 @@ if (fs.existsSync(path.join(root, "packages/live-ui/dist/app.html"))) {
 // 3. Codex skill assets icon
 copyFile("shared/assets/logo.svg", "plugins/codex/skills/zotweave/assets/logo.svg");
 
-// 4. DeepSeek Harness (dsh-zotweave) standalone core client copy
+// 4. DeepSeek Harness (dsh-zotweave) standalone core client & icon copy
 copyFile("packages/core/src/client.mjs", "packages/dsh-zotweave/lib/client.mjs");
+copyFile("shared/assets/logo.svg", "packages/dsh-zotweave/icon.svg");
 
 console.log("Synced shared skills, rules, assets, and bridge into antigravity, claude, codex, and dsh-zotweave.");

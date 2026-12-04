@@ -12,10 +12,22 @@ const root = path.resolve(__dirname, "..");
 execFileSync(process.execPath, [path.join(root, "scripts/sync.mjs")], { stdio: "inherit" });
 
 try {
-  execFileSync("git", ["diff", "--exit-code", "--", "plugins/", "packages/dsh-zotweave/lib/client.mjs"], {
-    cwd: root,
-    stdio: "inherit",
-  });
+  execFileSync(
+    "git",
+    [
+      "diff",
+      "--exit-code",
+      "--",
+      "plugins/",
+      "packages/dsh-zotweave/lib/client.mjs",
+      "packages/dsh-zotweave/lib/client-ui.js",
+      "packages/dsh-zotweave/icon.svg",
+    ],
+    {
+      cwd: root,
+      stdio: "inherit",
+    }
+  );
   console.log("verify:sync passed — zero drift across all client adapter bundles.");
 } catch {
   console.error("\nverify:sync failed: client adapter copies are out of sync with shared/ or packages/core.");

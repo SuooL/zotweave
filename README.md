@@ -31,7 +31,7 @@
      - **Papers & Live Activity Telemetry**: Automatically tracks every ZotWeave call across sessions/projects, deduplicates touched papers, and tags `semantic` / `read` / `cited` / `note` actions.
      - **Interactive Zotero Workbench**: Search Zotero (Hybrid RRF / Int8 Semantic / FTS5 / Metadata) with zero LLM token cost, inspect abstracts, Main vs. Supplementary PDFs, verbatim highlights & BibTeX, **Open in Zotero**, **Attach to Chat**, and **Ask Agent to Read**.
      - **Index & Health Monitor**: Live Zotero `/health`, Int8 vector count & DB size, and one-click incremental build / retry / pause / resume controls.
-   - **DeepSeek Harness (`dsh`)** (`packages/dsh-zotweave/`): Native Cordis plugin registering tools directly via `@deepseek-ai/dsh-tools` with no extra bridge subprocess (`desktop`, `web`, `headless`).
+   - **DeepSeek Harness (`dsh`)** (`packages/dsh-zotweave/`): Official DSH bundle plugin (`dsh plugin add`) with native bilingual metadata, icon, 23 zero-subprocess `@deepseek-ai/dsh-tools`, and a live **DSH Settings & Search Card** (`desktop` / `web`) with real-time Zotero status, session telemetry, quick search, BibTeX copy, and hot-reloading settings (`desktop`, `web`, `headless`, `tui`).
    - **OpenAI Codex** (`plugins/codex/`): Native Codex plugin with `.codex-plugin/plugin.json`, `.mcp.json`, and `~/.codex/config.toml` installer.
    - **Claude Code & Claude Desktop** (`plugins/claude/`): Native Claude plugin with `.claude-plugin/plugin.json`, `.mcp.json`, `SKILL.md`, and local Stdio bridge.
 
@@ -135,12 +135,25 @@ Antigravity automatically discovers `~/.gemini/config/plugins/zotweave/` without
 - **Plugin Management**: Go to **Customizations → Plugins → Installed → `ZotWeave`** to toggle, inspect, or uninstall.
 - **Upgrade / Uninstall**: Re-run `node scripts/install.mjs --target antigravity` to upgrade, or pass `--uninstall` to remove.
 
-#### DeepSeek Harness (`dsh`), OpenAI Codex, and Claude Code
+#### DeepSeek Harness (`dsh`) (Official Bundle Plugin + Native Settings & Search Card)
+
+- **Option A — One-command install from GitHub Release (no `git clone`):**
+  ```bash
+  # Desktop / Web / Headless (pick the profile(s) you use)
+  dsh plugin --profile desktop add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
+  dsh plugin --profile web add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
+  dsh plugin --profile headless add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
+  ```
+  Restart DeepSeek Harness and toggle **ZotWeave** on in the **Plugins** page to open its native card (live Zotero status, Int8 index controls, quick Zotero search, session call telemetry, and hot-reloading connection/tool settings).
+
+- **Option B — Local checkout installer (installs & auto-enables across all existing DSH profiles):**
+  ```bash
+  node scripts/install.mjs --target dsh --dsh-profile desktop,web,headless
+  ```
+
+#### OpenAI Codex & Claude Code
 
 ```bash
-# DeepSeek Harness (native Cordis plugin)
-node scripts/install.mjs --target dsh --dsh-profile headless,desktop
-
 # OpenAI Codex (skill + ~/.codex/config.toml)
 node scripts/install.mjs --target codex
 
@@ -148,10 +161,10 @@ node scripts/install.mjs --target codex
 node scripts/install.mjs --target claude
 
 # Or install all 4 clients at once
-node scripts/install.mjs --target all --dsh-profile headless,desktop
+node scripts/install.mjs --target all --dsh-profile desktop,web,headless
 
 # Custom Zotero URL, Bearer token, or read-only mode
-node scripts/install.mjs --target antigravity,codex --url http://127.0.0.1:23121/mcp --mode readwrite
+node scripts/install.mjs --target antigravity,dsh,codex --url http://127.0.0.1:23121/mcp --mode readwrite
 ```
 
 ### Step 4: Verify with Doctor & Tests

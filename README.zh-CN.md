@@ -34,7 +34,7 @@
      - **项目/会话文献统计与实时调用流**：自动追踪每次检索、精读、引文导出与写笔记记录，按文献去重展示并支持自定义项目与 Zotero 合集绑定。
      - **Zotero 交互检索台与详情抽屉**：零对话 Token 直接切换 混合 RRF / 语义 / FTS5 / 元数据 检索，预览摘要、主/副 PDF 标记、原文高亮批注与 BibTeX，支持一键 **在 Zotero 中打开**、**附加到对话**、**让 Agent 精读**。
      - **索引与健康监控**：实时展示 Zotero `/health` 与本地 Int8 索引进度、体积、Token 用量，支持直接点击增量构建 / 重试失败 / 暂停 / 继续。
-   - **DeepSeek Harness (`dsh`)**（`packages/dsh-zotweave/`）：原生 Cordis 插件，通过 `@deepseek-ai/dsh-tools` 直接注册工具，无需额外桥接子进程，兼容 `desktop` / `web` / `headless`。
+   - **DeepSeek Harness (`dsh`)**（`packages/dsh-zotweave/`）：官方标准 DSH 插件包（支持 `dsh plugin add` 原生安装与插件页管理），内置图标、中英双语元数据、23 个零子进程 `@deepseek-ai/dsh-tools` 原生工具，以及 **DSH 原生设置与检索卡片**（`desktop` / `web` 下实时展示 Zotero 状态、本会话调用统计、语义索引操作、快速文献检索与一键复制 BibTeX，配置热重载无需重启），同时兼容 `headless` / `tui`。
    - **OpenAI Codex**（`plugins/codex/`）：原生 Codex 插件包与 `~/.codex/config.toml` 自动配置脚本。
    - **Claude Code & Claude Desktop**（`plugins/claude/`）：原生 Claude 插件包与本地 Stdio 桥接器。
 
@@ -137,12 +137,25 @@ npm run embed:service:status
 - **当前会话右侧边栏**：点右侧 `+` 菜单选择 **`ZotWeave Live`**，即可实时查看本项目触达文献，并使用 **「附加到对话」** / **「让 Agent 精读」**。
 - **插件管理与卸载**：在 **Customizations → Plugins → Installed → `ZotWeave`** 中可随时启停或查看详情；重跑 `node scripts/install.mjs --target antigravity` 即升级，加 `--uninstall` 即卸载。
 
-#### DeepSeek Harness (`dsh`)、OpenAI Codex 与 Claude Code
+#### DeepSeek Harness (`dsh`)（推荐：官方原生插件包 + 内置状态/检索卡片）
+
+- **方式 A — 从 GitHub Release 一行命令安装（免 `git clone`）：**
+  ```bash
+  # 按需安装到 desktop / web / headless 对应 profile
+  dsh plugin --profile desktop add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
+  dsh plugin --profile web add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
+  dsh plugin --profile headless add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
+  ```
+  安装后重启 DeepSeek Harness，在左侧 **「插件」** 页面找到 **`ZotWeave（Zotero 文献助手）`** 打开开关即可；点开详情页即可使用原生实时状态看板、语义索引按钮、快速 Zotero 检索（复制 Key / BibTeX）与热重载参数配置。
+
+- **方式 B — 从本地仓库一键安装并自动启用（自动识别已有 profile）：**
+  ```bash
+  node scripts/install.mjs --target dsh --dsh-profile desktop,web,headless
+  ```
+
+#### OpenAI Codex 与 Claude Code
 
 ```bash
-# DeepSeek Harness（原生 Cordis 插件）
-node scripts/install.mjs --target dsh --dsh-profile headless,desktop
-
 # OpenAI Codex（Skill + ~/.codex/config.toml）
 node scripts/install.mjs --target codex
 
@@ -150,10 +163,10 @@ node scripts/install.mjs --target codex
 node scripts/install.mjs --target claude
 
 # 或一次性安装全部 4 端
-node scripts/install.mjs --target all --dsh-profile headless,desktop
+node scripts/install.mjs --target all --dsh-profile desktop,web,headless
 
 # 自定义端口、Bearer Token 或只读模式
-node scripts/install.mjs --target antigravity,codex --url http://127.0.0.1:23121/mcp --mode readwrite
+node scripts/install.mjs --target antigravity,dsh,codex --url http://127.0.0.1:23121/mcp --mode readwrite
 ```
 
 ### 第 4 步：一键体检与测试
