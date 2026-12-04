@@ -10,9 +10,10 @@
   },
   "scripts": {
     "build:xpi": "node zotero-plugin/scripts/build-xpi.mjs",
+    "build:ui": "node packages/live-ui/scripts/build-ui.mjs",
     "sync": "node scripts/sync.mjs",
     "verify:sync": "node scripts/verify-sync.mjs",
-    "build": "npm run build:xpi && npm run sync",
+    "build": "npm run build:xpi && npm run build:ui && npm run sync",
     "doctor": "node scripts/doctor.mjs",
     "embed:server": "python3 scripts/local-embed-server.py",
     "embed:service:install": "node scripts/embed-service.mjs install",

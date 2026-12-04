@@ -4,5 +4,6 @@ node_modules/
 zotero-plugin/build/
 zotero-plugin/dist/*.xpi
 packages/*/node_modules/
+packages/live-ui/dist/
 .env
 .env.local

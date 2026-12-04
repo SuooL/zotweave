@@ -4,6 +4,8 @@ Weave your local **Zotero 7–10** library directly into Antigravity — 100% lo
 
 ## What This Plugin Provides
 
+- **ZotWeave Live MCP App (`zotweave_live` — Side Pane & Global Sidebar)**:
+  - Interactive live dashboard showing unique papers retrieved/read in the current project or session, real-time MCP tool activity timeline, interactive Zotero search (Hybrid RRF / Int8 Semantic / FTS5 / Metadata), paper inspector (abstract, main & supplementary PDFs, verbatim highlights, BibTeX), one-click **Open in Zotero**, **Attach to Chat**, **Ask Agent to Read**, and semantic index health/controls.
 - **MCP Server (`zotweave_zotweave` — 23 Tools)**:
   - **Browse**: `zotweave_list_libraries`, `zotweave_list_collections`, `zotweave_get_collection_items`, `zotweave_list_tags`
   - **Fast Search**: `zotweave_search` (weighted metadata + structured filters), `zotweave_search_fulltext` (Zotero native FTS5 snippets), `zotweave_search_annotations`
