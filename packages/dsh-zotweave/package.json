@@ -1,6 +1,6 @@
 {
   "name": "dsh-zotweave",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Native DeepSeek Harness (dsh) Cordis plugin for ZotWeave: fast Zotero search, FTS5 full-text search, paged PDF reading, Better BibTeX/CSL citations, and safe library writes.",
   "license": "MIT",
   "type": "module",
