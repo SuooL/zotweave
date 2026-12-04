@@ -1,7 +1,7 @@
 {
   "name": "zotweave",
   "displayName": "ZotWeave",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Weave your local Zotero library directly into Antigravity: fast metadata & FTS5 full-text search, paged PDF reading, highlight extraction, Better BibTeX/CSL citations, and safe library writes.",
   "author": "SuooL",
   "homepage": "https://github.com/SuooL/zotweave",

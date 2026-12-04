@@ -70,7 +70,7 @@ const client = new ZotWeaveClient({
   endpoint: cliOpts.endpoint,
   token: cliOpts.token,
   mode: cliOpts.mode,
-  clientInfo: { name: "zotweave-mcp-bridge", version: "0.0.2" },
+  clientInfo: { name: "zotweave-mcp-bridge", version: "0.0.3" },
 });
 const activityStore = cliOpts.enableUi || cliOpts.dataDir ? new ActivityStore(cliOpts.dataDir || undefined) : null;
 
@@ -556,7 +556,7 @@ async function handleMessage(msg) {
             tools: { listChanged: false },
             ...(cliOpts.enableUi ? { resources: { listChanged: false } } : {}),
           },
-          serverInfo: { name: "zotweave", version: "0.0.2" },
+          serverInfo: { name: "zotweave", version: "0.0.3" },
           instructions:
             "ZotWeave bridge is ready. Launch Zotero with the ZotWeave plugin enabled if tools report Zotero offline.",
         },

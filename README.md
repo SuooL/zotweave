@@ -6,7 +6,9 @@
 
 <p align="center">
   <strong>Weave your local Zotero library directly into every AI agent.</strong><br />
-  English | <a href="./README.zh-CN.md">简体中文</a>
+  English | <a href="./README.zh-CN.md">简体中文</a> ·
+  <a href="./docs/user-guide.md">Full Installation &amp; Manual Setup Guide</a> ·
+  <a href="./CHANGELOG.md">Changelog</a>
 </p>
 
 **ZotWeave** is a 100% self-contained, open-source full-stack suite that connects your local **Zotero 7–10** library to **Antigravity**, **DeepSeek Harness (`dsh`)**, **OpenAI Codex**, and **Claude Code / Desktop** with zero external cloud dependencies.
@@ -79,28 +81,40 @@
 
 ## Quick Start
 
+> Need step-by-step **manual setup** (Windows/macOS/Linux paths, offline install, Claude Desktop, Cursor/Cherry Studio, LAN remote access, or troubleshooting)? Read the **[Complete Installation & Manual Setup Guide](./docs/user-guide.md)**.
+
+### Release Artifacts Overview
+
+Download pre-built bundles directly from [GitHub Releases](https://github.com/SuooL/zotweave/releases) (no build required):
+
+| Artifact | Target | How to Use |
+| :--- | :--- | :--- |
+| `zotweave-0.0.3.xpi` / `zotweave.xpi` | **Zotero 7–10** *(required first)* | **Tools → Plugins → Install Plugin From File...** |
+| `zotweave-antigravity.zip` | **Antigravity** (+ ZotWeave Live UI) | Unzip into `~/.gemini/config/plugins/zotweave/` |
+| `dsh-zotweave.tgz` | **DeepSeek Harness (`dsh`)** (+ Live Card) | `dsh plugin --profile desktop add <url>` |
+
 ### Step 1: Install the Zotero Plugin (`.xpi`)
 
-Download `zotweave-0.0.2.xpi` from [GitHub Releases](https://github.com/SuooL/zotweave/releases), or build from source:
+Download `zotweave-0.0.3.xpi` (or `zotweave.xpi`) from [GitHub Releases](https://github.com/SuooL/zotweave/releases), or build from source:
 
 ```bash
-cd zotero-plugin && npm ci && cd ..
-cd packages/live-ui && npm ci && cd ../..
+(cd zotero-plugin && npm ci)
+(cd packages/live-ui && npm ci)
 npm run build
 ```
 
-This generates `zotero-plugin/dist/zotweave-0.0.2.xpi` (and `zotweave.xpi`):
+This generates `zotero-plugin/dist/zotweave-0.0.3.xpi` (and `zotweave.xpi`):
 
 1. Open **Zotero 7 / 8 / 9 / 10**.
-2. Go to **Tools → Plugins**, click the gear icon → **Install Plugin From File...**, and select `zotweave-0.0.2.xpi` (or `zotweave.xpi`).
-3. Open **Zotero Preferences → ZotWeave** and confirm the status pill shows **`127.0.0.1:23121`**.
+2. Go to **Tools → Plugins**, click the gear icon → **Install Plugin From File...**, and select `zotweave-0.0.3.xpi` (or `zotweave.xpi`).
+3. Open **Zotero Preferences → ZotWeave** and confirm the status pill shows **`127.0.0.1:23121`**, or verify via `curl --noproxy '*' http://127.0.0.1:23121/health`.
 
 > **Migrating from another Zotero MCP plugin?**  
 > ZotWeave defaults to port `23121` so you can verify it side-by-side before uninstalling any older plugin on `23120`.
 
 ### Step 2: Optional — Local Apple MPS / CUDA Embedding Server
 
-If you want local cross-lingual semantic search (`BAAI/bge-m3`) without Ollama or cloud API costs:
+If you want local cross-lingual semantic search (`BAAI/bge-m3`) without Ollama or cloud API costs (requires `pip install torch transformers fastapi uvicorn`):
 
 ```bash
 # Run directly in foreground (default port 11435, auto-unloads weights after 600s idle)
@@ -111,69 +125,72 @@ npm run embed:service:install
 npm run embed:service:status
 ```
 
-Then in **Zotero Preferences → ZotWeave → Semantic & API**, click the **`Local MPS (bge-m3)`** chip (`http://127.0.0.1:11435/v1`), click **Test Connection**, and build your index on the **Index & Stats** tab.
+Then in **Zotero Preferences → ZotWeave → Semantic & API**, click the **`Local MPS (bge-m3)`** chip (`http://127.0.0.1:11435/v1`), click **Test Connection**, and build your index on the **Index & Stats** tab. *(Ollama on `11434` and SiliconFlow/OpenAI/vLLM are also supported — see the [User Guide](./docs/user-guide.md#3-step-2--optional-configure-local-or-cloud-semantic-search).)*
 
 ### Step 3: Pair & Install Your AI Client Plugin(s)
 
-Once the Zotero `.xpi` is running on `127.0.0.1:23121`, connect your AI client(s). All client bundles—including the pre-built **ZotWeave Live** UI—are checked into `plugins/`, so **no `npm install` or build step is required** to install client adapters.
+Once the Zotero `.xpi` is running on `127.0.0.1:23121`, connect your AI client(s). All client bundles—including **ZotWeave Live** and the **DSH native card**—are pre-built in Releases and checked into the repo, so **no `npm install` or build step is required** for client setup.
 
 #### Antigravity (Recommended Native Plugin + ZotWeave Live UI)
 
-- **Option A — One-command installer (Recommended, auto-detects Node path on macOS):**
+- **Automated installer (auto-detects Node absolute path on macOS):**
   ```bash
-  git clone https://github.com/SuooL/zotweave.git
-  cd zotweave
+  git clone https://github.com/SuooL/zotweave.git && cd zotweave
   node scripts/install.mjs --target antigravity
   ```
-- **Option B — Direct Release ZIP (no `git clone`):**
-  1. Download `zotweave-antigravity-0.0.2.zip` from [GitHub Releases](https://github.com/SuooL/zotweave/releases).
-  2. Unzip it into `~/.gemini/config/plugins/zotweave/` (ensure `node` is in your PATH, or set `"command"` in `mcp_config.json` to your Node binary such as `/opt/homebrew/bin/node`).
+- **Manual install (no `git clone`):**
+  1. Download `zotweave-antigravity.zip` from [GitHub Releases](https://github.com/SuooL/zotweave/releases) and unzip into `~/.gemini/config/plugins/zotweave/` (Windows: `%USERPROFILE%\.gemini\config\plugins\zotweave\`).
+  2. On Apple Silicon macOS, if Antigravity GUI cannot find `node`, change `"command"` in `mcp_config.json` to `"/opt/homebrew/bin/node"`.
 
-Antigravity automatically discovers `~/.gemini/config/plugins/zotweave/` without requiring a restart:
-- **Left Sidebar**: Open **`ZotWeave Live`** for the full-page literature dashboard, interactive Zotero search, and index manager.
-- **Conversation Side Pane**: Click **`+` → `ZotWeave Live`** (or ask Antigravity to open ZotWeave Live) to track papers touched in your project and use **Attach to Chat** / **Ask Agent to Read**.
-- **Plugin Management**: Go to **Customizations → Plugins → Installed → `ZotWeave`** to toggle, inspect, or uninstall.
-- **Upgrade / Uninstall**: Re-run `node scripts/install.mjs --target antigravity` to upgrade, or pass `--uninstall` to remove.
+Antigravity hot-loads `~/.gemini/config/plugins/zotweave/` with no restart: open **`ZotWeave Live`** in the **Left Sidebar** or **`+` → `ZotWeave Live`** in any conversation.
 
 #### DeepSeek Harness (`dsh`) (Official Bundle Plugin + Native Settings & Search Card)
 
-- **Option A — One-command install from GitHub Release (no `git clone`):**
+- **One-line install from GitHub Releases (no `git clone`):**
   ```bash
   # Desktop / Web / Headless (pick the profile(s) you use)
   dsh plugin --profile desktop add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
   dsh plugin --profile web add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
   dsh plugin --profile headless add https://github.com/SuooL/zotweave/releases/latest/download/dsh-zotweave.tgz
   ```
-  Restart DeepSeek Harness and toggle **ZotWeave** on in the **Plugins** page to open its native card (live Zotero status, Int8 index controls, quick Zotero search, session call telemetry, and hot-reloading connection/tool settings).
-
-- **Option B — Local checkout installer (installs & auto-enables across all existing DSH profiles):**
+  Restart DeepSeek Harness and toggle **`ZotWeave`** ON in the **Plugins** page (or append `"dsh-zotweave"` to `dsh.profile.bundles` in `~/.dsh/profiles/<profile>/package.json`).
+- **Local checkout installer (installs & auto-enables across all existing DSH profiles):**
   ```bash
   node scripts/install.mjs --target dsh --dsh-profile desktop,web,headless
   ```
+- **Manual / Offline / Windows Desktop CLI**: See [packages/dsh-zotweave/README.md](./packages/dsh-zotweave/README.md) or [docs/user-guide.md](./docs/user-guide.md#42-deepseek-harness-dsh--native-settings--search-card).
 
-#### OpenAI Codex & Claude Code
+#### OpenAI Codex, Claude Code / Desktop & Other MCP Clients
 
 ```bash
-# OpenAI Codex (skill + ~/.codex/config.toml)
+# OpenAI Codex (automated: skill + ~/.codex/config.toml)
 node scripts/install.mjs --target codex
 
-# Claude Code (skill + claude mcp add)
+# Claude Code (automated: skill + claude mcp add)
 node scripts/install.mjs --target claude
 
-# Or install all 4 clients at once
-node scripts/install.mjs --target all --dsh-profile desktop,web,headless
+# Claude Code direct HTTP one-liner (manual, zero files needed)
+claude mcp add --scope user --transport http zotweave http://127.0.0.1:23121/mcp
 
-# Custom Zotero URL, Bearer token, or read-only mode
-node scripts/install.mjs --target antigravity,dsh,codex --url http://127.0.0.1:23121/mcp --mode readwrite
+# Or install all 4 clients at once (supports --url, --mode, --token, --uninstall)
+node scripts/install.mjs --target all --dsh-profile desktop,web,headless
 ```
 
-### Step 4: Verify with Doctor & Tests
+For manual **Codex `config.toml`**, **Claude Desktop `claude_desktop_config.json`**, **Cursor / Windsurf / Cherry Studio**, and **LAN remote access** instructions, see [docs/user-guide.md](./docs/user-guide.md#4-step-3--pair-your-ai-client-automated--manual-setup).
+
+### Step 4: Verify & Start Researching
 
 ```bash
 npm run doctor
 npm test
 npm run test:live   # Requires Zotero running with ZotWeave .xpi installed
 ```
+
+Example prompts you can immediately try with your AI agent:
+- *"Use hybrid semantic search in Zotero to find my papers on multimodal pathology foundation models after 2023 and summarize the top 5."*
+- *"Inspect item `ABCD1234`, list my verbatim PDF highlights first, then read pages 4–6 of the main PDF."*
+- *"Import DOI `10.1038/s41586-024-07441-w` into my `Foundation Models` collection, tag it `to-read`, and save a Markdown reading note."*
+- *"Export BibTeX citations for the top 3 papers in my `Spatial` collection."*
 
 ---
 

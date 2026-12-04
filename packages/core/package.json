@@ -1,6 +1,6 @@
 {
   "name": "@zotweave/core",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "type": "module",
   "description": "Zero-dependency Streamable HTTP MCP client for ZotWeave",
   "license": "MIT",

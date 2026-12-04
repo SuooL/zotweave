@@ -6,7 +6,7 @@ import { registerRpcRoutes } from "./rpc.mjs";
 
 export const name = "dsh-zotweave";
 
-export const PLUGIN_VERSION = "0.0.2";
+export const PLUGIN_VERSION = "0.0.3";
 
 /** Only `tools` is strictly required so headless, tui, web, and desktop profiles all mount cleanly. */
 export const inject = ["tools"];

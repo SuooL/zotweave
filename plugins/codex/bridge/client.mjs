@@ -94,7 +94,7 @@ export class ZotWeaveClient {
     this.token = String(options.token ?? process.env.ZOTWEAVE_TOKEN ?? "").trim();
     this.mode = String(options.mode || process.env.ZOTWEAVE_MODE || "readwrite").trim().toLowerCase();
     this.timeoutMs = Number(options.timeoutMs || process.env.ZOTWEAVE_TIMEOUT_MS || 30000);
-    this.clientInfo = options.clientInfo || { name: "zotweave-client", version: "0.0.2" };
+    this.clientInfo = options.clientInfo || { name: "zotweave-client", version: "0.0.3" };
     this.sessionId = null;
     this.nextId = 1;
     this.initialized = false;
