@@ -123,7 +123,11 @@ function installAntigravity(opts) {
           mcpServers: {
             zotweave: {
               command: opts.nodeBin,
-              args: ["${PLUGIN_ROOT}/bridge/zotweave-mcp-bridge.mjs"],
+              args: [
+                "${PLUGIN_ROOT}/bridge/zotweave-mcp-bridge.mjs",
+                "--enable-ui",
+                "--data-dir=${PLUGIN_DATA}",
+              ],
               env,
             },
           },

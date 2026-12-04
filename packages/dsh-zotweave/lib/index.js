@@ -382,7 +382,7 @@ export function apply(ctx, rawConfig = {}) {
     mode: config.mode,
     token: config.token,
     timeoutMs: config.timeoutMs,
-    clientInfo: { name: "dsh-zotweave", version: "0.0.1" },
+    clientInfo: { name: "dsh-zotweave", version: "0.0.2" },
   });
 
   const activeTools = ZOTWEAVE_DSH_TOOLS.filter((t) => isGroupEnabled(t.group, config));

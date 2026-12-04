@@ -25,11 +25,15 @@ for (const plugin of ["antigravity", "claude", "codex"]) {
   copyFile("shared/skills/zotweave/SKILL.md", `plugins/${plugin}/skills/zotweave/SKILL.md`);
   copyFile("shared/assets/logo.svg", `plugins/${plugin}/assets/logo.svg`);
   copyFile("packages/core/src/client.mjs", `plugins/${plugin}/bridge/client.mjs`);
+  copyFile("packages/mcp-bridge/src/activity-store.mjs", `plugins/${plugin}/bridge/activity-store.mjs`);
   copyFile("packages/mcp-bridge/bin/zotweave-mcp-bridge.mjs", `plugins/${plugin}/bridge/zotweave-mcp-bridge.mjs`, true);
 }
 
-// 2. Antigravity plugin rules
+// 2. Antigravity plugin rules & bundled ZotWeave Live MCP App UI
 copyFile("shared/rules/AGENTS.md", "plugins/antigravity/rules/AGENTS.md");
+if (fs.existsSync(path.join(root, "packages/live-ui/dist/app.html"))) {
+  copyFile("packages/live-ui/dist/app.html", "plugins/antigravity/ui/app.html");
+}
 
 // 3. Codex skill assets icon
 copyFile("shared/assets/logo.svg", "plugins/codex/skills/zotweave/assets/logo.svg");

@@ -26,8 +26,11 @@
    - **Paper-Aware Indexing**: Prioritizes metadata, child notes, and PDF highlights/annotations ahead of body text; strips trailing `References` lists while preserving post-reference `Methods`/`Appendix`; classifies and deduplicates multi-PDF items (main paper vs. Nature `MOESM`/`_ESM`, Science `_sm`, Cell/Elsevier `mmc`, JAMA `supp`, JCO `DS_`, etc.) with two-way budgeted chunking (`1200` chars / `150` overlap / `50` chunks default).
    - **Hybrid RRF + Auto-Sync**: Fuses semantic similarity with Zotero native FTS5 full-text hits via Reciprocal Rank Fusion and incrementally updates on item/note/highlight changes (3s debounce).
 
-3. **Native Multi-Agent Adapters (`plugins/` & `packages/`)**
-   - **Antigravity** (`plugins/antigravity/`): Native plugin with `plugin.json`, `mcp_config.json`, `SKILL.md`, `rules/AGENTS.md`, and zero-dependency Stdio↔HTTP bridge.
+3. **Native Multi-Agent Adapters & ZotWeave Live UI (`plugins/` & `packages/`)**
+   - **Antigravity (`plugins/antigravity/` + `packages/live-ui/`)**: Native plugin bundling the MCP bridge, `SKILL.md`, `rules/AGENTS.md`, and the interactive **ZotWeave Live** MCP App (`global` left-sidebar full page + `aux_pane` conversation side pane):
+     - **Papers & Live Activity Telemetry**: Automatically tracks every ZotWeave call across sessions/projects, deduplicates touched papers, and tags `semantic` / `read` / `cited` / `note` actions.
+     - **Interactive Zotero Workbench**: Search Zotero (Hybrid RRF / Int8 Semantic / FTS5 / Metadata) with zero LLM token cost, inspect abstracts, Main vs. Supplementary PDFs, verbatim highlights & BibTeX, **Open in Zotero**, **Attach to Chat**, and **Ask Agent to Read**.
+     - **Index & Health Monitor**: Live Zotero `/health`, Int8 vector count & DB size, and one-click incremental build / retry / pause / resume controls.
    - **DeepSeek Harness (`dsh`)** (`packages/dsh-zotweave/`): Native Cordis plugin registering tools directly via `@deepseek-ai/dsh-tools` with no extra bridge subprocess (`desktop`, `web`, `headless`).
    - **OpenAI Codex** (`plugins/codex/`): Native Codex plugin with `.codex-plugin/plugin.json`, `.mcp.json`, and `~/.codex/config.toml` installer.
    - **Claude Code & Claude Desktop** (`plugins/claude/`): Native Claude plugin with `.claude-plugin/plugin.json`, `.mcp.json`, `SKILL.md`, and local Stdio bridge.
@@ -78,17 +81,18 @@
 
 ### Step 1: Install the Zotero Plugin (`.xpi`)
 
-Download `zotweave-0.0.1.xpi` from [GitHub Releases](https://github.com/SuooL/zotweave/releases), or build from source:
+Download `zotweave-0.0.2.xpi` from [GitHub Releases](https://github.com/SuooL/zotweave/releases), or build from source:
 
 ```bash
 cd zotero-plugin && npm ci && cd ..
+cd packages/live-ui && npm ci && cd ../..
 npm run build
 ```
 
-This generates `zotero-plugin/dist/zotweave-0.0.1.xpi` (and `zotweave.xpi`):
+This generates `zotero-plugin/dist/zotweave-0.0.2.xpi` (and `zotweave.xpi`):
 
 1. Open **Zotero 7 / 8 / 9 / 10**.
-2. Go to **Tools → Plugins**, click the gear icon → **Install Plugin From File...**, and select `zotweave.xpi`.
+2. Go to **Tools → Plugins**, click the gear icon → **Install Plugin From File...**, and select `zotweave-0.0.2.xpi` (or `zotweave.xpi`).
 3. Open **Zotero Preferences → ZotWeave** and confirm the status pill shows **`127.0.0.1:23121`**.
 
 > **Migrating from another Zotero MCP plugin?**  
@@ -109,16 +113,44 @@ npm run embed:service:status
 
 Then in **Zotero Preferences → ZotWeave → Semantic & API**, click the **`Local MPS (bge-m3)`** chip (`http://127.0.0.1:11435/v1`), click **Test Connection**, and build your index on the **Index & Stats** tab.
 
-### Step 3: Install AI Client Adapters
+### Step 3: Pair & Install Your AI Client Plugin(s)
+
+Once the Zotero `.xpi` is running on `127.0.0.1:23121`, connect your AI client(s). All client bundles—including the pre-built **ZotWeave Live** UI—are checked into `plugins/`, so **no `npm install` or build step is required** to install client adapters.
+
+#### Antigravity (Recommended Native Plugin + ZotWeave Live UI)
+
+- **Option A — One-command installer (Recommended, auto-detects Node path on macOS):**
+  ```bash
+  git clone https://github.com/SuooL/zotweave.git
+  cd zotweave
+  node scripts/install.mjs --target antigravity
+  ```
+- **Option B — Direct Release ZIP (no `git clone`):**
+  1. Download `zotweave-antigravity-0.0.2.zip` from [GitHub Releases](https://github.com/SuooL/zotweave/releases).
+  2. Unzip it into `~/.gemini/config/plugins/zotweave/` (ensure `node` is in your PATH, or set `"command"` in `mcp_config.json` to your Node binary such as `/opt/homebrew/bin/node`).
+
+Antigravity automatically discovers `~/.gemini/config/plugins/zotweave/` without requiring a restart:
+- **Left Sidebar**: Open **`ZotWeave Live`** for the full-page literature dashboard, interactive Zotero search, and index manager.
+- **Conversation Side Pane**: Click **`+` → `ZotWeave Live`** (or ask Antigravity to open ZotWeave Live) to track papers touched in your project and use **Attach to Chat** / **Ask Agent to Read**.
+- **Plugin Management**: Go to **Customizations → Plugins → Installed → `ZotWeave`** to toggle, inspect, or uninstall.
+- **Upgrade / Uninstall**: Re-run `node scripts/install.mjs --target antigravity` to upgrade, or pass `--uninstall` to remove.
+
+#### DeepSeek Harness (`dsh`), OpenAI Codex, and Claude Code
 
 ```bash
-# Install for Antigravity, DeepSeek Harness (dsh), and OpenAI Codex
-node scripts/install.mjs --target antigravity,dsh,codex --dsh-profile headless,desktop
+# DeepSeek Harness (native Cordis plugin)
+node scripts/install.mjs --target dsh --dsh-profile headless,desktop
 
-# Or install for all 4 clients (including Claude Code)
-node scripts/install.mjs --target all
+# OpenAI Codex (skill + ~/.codex/config.toml)
+node scripts/install.mjs --target codex
 
-# Custom endpoint or read-only mode
+# Claude Code (skill + claude mcp add)
+node scripts/install.mjs --target claude
+
+# Or install all 4 clients at once
+node scripts/install.mjs --target all --dsh-profile headless,desktop
+
+# Custom Zotero URL, Bearer token, or read-only mode
 node scripts/install.mjs --target antigravity,codex --url http://127.0.0.1:23121/mcp --mode readwrite
 ```
 
