@@ -54,13 +54,32 @@ const agyDir = path.join(home, ".gemini/config/plugins/zotweave/plugin.json");
 statusLine(fs.existsSync(agyDir), "Antigravity plugin", fs.existsSync(agyDir) ? path.dirname(agyDir) : "Not installed");
 
 // 4. DeepSeek Harness (dsh)
-for (const profile of ["headless", "desktop", "web"]) {
-  const patchPath = path.join(home, ".dsh/profiles", profile, "cordis.patch.yml");
-  const linked = fs.existsSync(path.join(home, ".dsh/profiles", profile, "node_modules/dsh-zotweave"));
-  const patched = fs.existsSync(patchPath) && fs.readFileSync(patchPath, "utf8").includes("dsh-zotweave");
-  if (fs.existsSync(path.join(home, ".dsh/profiles", profile))) {
-    statusLine(linked && patched, `DeepSeek Harness (${profile})`, linked && patched ? "Installed & configured" : "Not installed");
+for (const profile of ["desktop", "web", "headless"]) {
+  const profileDir = path.join(home, ".dsh/profiles", profile);
+  if (!fs.existsSync(profileDir)) continue;
+  const pkgPath = path.join(profileDir, "package.json");
+  const modDir = path.join(profileDir, "node_modules/dsh-zotweave");
+  let depSpec = null;
+  let bundled = false;
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+      depSpec = pkg?.dependencies?.["dsh-zotweave"] || null;
+      bundled = Array.isArray(pkg?.dsh?.profile?.bundles) && pkg.dsh.profile.bundles.includes("dsh-zotweave");
+    } catch {
+      // Ignore malformed JSON
+    }
   }
+  const installed = Boolean(depSpec) && fs.existsSync(modDir);
+  const ok = installed && bundled;
+  const detail = ok
+    ? `Installed & enabled (${depSpec})`
+    : installed
+      ? `Installed (${depSpec}) — enable in DSH Plugins page`
+      : fs.existsSync(modDir)
+        ? "Legacy unmanaged copy — re-run: node scripts/install.mjs --target dsh"
+        : "Not installed";
+  statusLine(ok, `DeepSeek Harness (${profile})`, detail);
 }
 
 // 5. OpenAI Codex

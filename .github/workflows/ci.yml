@@ -43,10 +43,13 @@ jobs:
       - name: Verify shared assets have zero drift
         run: npm run verify:sync
 
-      - name: Validate built XPI & Live UI structure
+      - name: Validate built XPI, Live UI & DSH plugin package
         run: |
           test -f zotero-plugin/dist/zotweave.xpi
           test -f plugins/antigravity/ui/app.html
+          test -f packages/dsh-zotweave/lib/client-ui.js
+          test -f packages/dsh-zotweave/icon.svg
+          (cd packages/dsh-zotweave && npm pack --dry-run)
           unzip -l zotero-plugin/dist/zotweave.xpi | grep -q "manifest.json"
           unzip -l zotero-plugin/dist/zotweave.xpi | grep -q "bootstrap.js"
           unzip -l zotero-plugin/dist/zotweave.xpi | grep -q "content/zotweave.js"
